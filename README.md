@@ -125,6 +125,12 @@ Now `/gavel:fuse` runs your in-editor Claude (draft + judge) plus a second Claud
 
 `bash scripts/smoke-test.sh` runs the deterministic checks (read-only enforcement, prompt injection-safety, strict exit codes, degraded/disabled readiness). The in-Claude-Code behavior of the slash commands (`/gavel:fuse` synthesizing then acting) is best verified live in a scratch repo.
 
+## DPS Studio (PCB web app)
+
+`dps-studio/` holds a separate, self-contained web app (Czech UI) that generates Fusion Electronics
+schematic + board files from a circuit description using parts from your own Fusion libraries.
+Open `dps-studio/dist/dps-studio.html` in a browser; see [`dps-studio/README.md`](dps-studio/README.md).
+
 ## License
 
 MIT — see [LICENSE](./LICENSE).

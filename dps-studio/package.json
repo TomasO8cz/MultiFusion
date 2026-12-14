@@ -1,0 +1,12 @@
+{
+  "name": "dps-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Web app: PCB schematic + board for Fusion Electronics from your own Fusion libraries",
+  "type": "module",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "license": "MIT"
+}

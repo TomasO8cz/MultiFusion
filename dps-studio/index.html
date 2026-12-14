@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DPS Studio – návrhy DPS pro Fusion z tvých knihoven</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">▦</span>
+    <div>
+      <h1>DPS Studio</h1>
+      <p>schéma + deska pro Fusion Electronics ze součástek z tvých knihoven</p>
+    </div>
+  </div>
+  <nav class="top-actions">
+    <button id="btn-example" class="ghost" title="Nahraje ukázkovou knihovnu a zapojení testeru NE555/556">Ukázka</button>
+    <button id="btn-help" class="ghost">Návod</button>
+  </nav>
+</header>
+
+<main class="layout">
+  <!-- ======================================================= libraries + search -->
+  <aside class="col col-left">
+    <section class="card">
+      <h2>1. Knihovny</h2>
+      <label id="drop" class="drop" tabindex="0">
+        <input id="file-libs" type="file" accept=".lbr,.sch,.brd,.xml" multiple hidden>
+        <strong>Přetáhni sem .lbr</strong> (export knihovny z Fusionu)<br>
+        nebo .sch, ve kterém tvoje součástky už jsou
+      </label>
+      <ul id="lib-list" class="lib-list"></ul>
+    </section>
+    <section class="card grow">
+      <h2>2. Najdi součástku</h2>
+      <input id="search" type="search" placeholder="např. 0207, NE555, LED 5mm, svorkovnice" autocomplete="off">
+      <p class="hint">Kliknutím na pouzdro přidáš součástku do zapojení.</p>
+      <ul id="results" class="results"></ul>
+    </section>
+  </aside>
+
+  <!-- ======================================================= editor -->
+  <section class="col col-mid">
+    <div class="card">
+      <div class="row between">
+        <h2>3. Zapojení</h2>
+        <div class="row gap">
+          <button id="btn-generate" class="primary">Vygenerovat ▶</button>
+        </div>
+      </div>
+      <div class="settings">
+        <label>Deska <input id="set-w" type="number" min="5" step="1"> × <input id="set-h" type="number" min="5" step="1"> mm</label>
+        <label>Spoje <input id="set-width" type="number" min="4" step="1"> mil</label>
+        <label>Mezera <input id="set-clear" type="number" min="4" step="1"> mil</label>
+        <label>Rozestup <input id="set-gap" type="number" min="0" step="0.1"> mm</label>
+        <label class="check"><input id="set-single" type="checkbox"> jednostranná (Bottom)</label>
+      </div>
+      <textarea id="editor" spellcheck="false" wrap="off" placeholder="title …&#10;board 70x50&#10;part R1 R-EU_:0207/10 1k&#10;net VCC: R1.1 IO1.8"></textarea>
+      <ul id="messages" class="messages"></ul>
+    </div>
+  </section>
+
+  <!-- ======================================================= output -->
+  <section class="col col-right">
+    <div class="card grow">
+      <div class="tabs" role="tablist">
+        <button data-tab="board" class="active">Deska</button>
+        <button data-tab="sch">Schéma</button>
+        <button data-tab="bom">Rozpiska</button>
+        <button data-tab="ai">AI návrh</button>
+        <button data-tab="help">Návod</button>
+      </div>
+      <div class="downloads">
+        <button id="dl-zip" class="primary" disabled>Stáhnout vše (.zip)</button>
+        <button id="dl-sch" disabled>.sch</button>
+        <button id="dl-brd" disabled>.brd</button>
+        <button id="dl-bom" disabled>rozpiska .csv</button>
+        <span id="stats" class="stats"></span>
+      </div>
+      <div class="tab-body" data-body="board"><div id="board-view" class="view empty">Nahraj knihovnu, napiš zapojení a dej <b>Vygenerovat</b>.</div></div>
+      <div class="tab-body" data-body="sch" hidden><div id="sch-view" class="view empty">Schéma se ukáže po vygenerování.</div></div>
+      <div class="tab-body" data-body="bom" hidden><div id="bom-view" class="view empty">Rozpiska se ukáže po vygenerování.</div></div>
+      <div class="tab-body" data-body="ai" hidden>
+        <div class="ai">
+          <p>Claude přečte zadání (PDF nebo obrázek schématu) a napíše zapojení <b>jen ze součástek z tvých nahraných knihoven</b>.</p>
+          <label class="block">Poznámky k zadání (nepovinné)
+            <textarea id="ai-notes" rows="3" placeholder="např. Úloha 29, deska max 70×50 mm, kondenzátory mám E2-5"></textarea>
+          </label>
+          <h3>A) Bez API klíče – přes Claude.ai</h3>
+          <ol>
+            <li><button id="btn-copy-prompt">Zkopírovat prompt</button> (obsahuje katalog tvých součástek)</li>
+            <li>V Claude.ai vlož prompt a přilož PDF se zadáním.</li>
+            <li>Odpověď vlož do pole <b>Zapojení</b> a dej <b>Vygenerovat</b>.</li>
+          </ol>
+          <h3>B) Přímo odsud – vlastní API klíč</h3>
+          <label class="block">Anthropic API klíč <input id="ai-key" type="password" placeholder="sk-ant-…" autocomplete="off"></label>
+          <label class="check"><input id="ai-remember" type="checkbox"> zapamatovat v tomto prohlížeči</label>
+          <label class="block">Zadání (PDF / PNG / JPG) <input id="ai-file" type="file" accept=".pdf,.png,.jpg,.jpeg"></label>
+          <button id="btn-ai" class="primary">Navrhnout zapojení</button>
+          <p id="ai-status" class="hint"></p>
+          <p class="hint">Klíč se posílá jen na api.anthropic.com. Volání je placené z tvého API účtu (model <span id="ai-model"></span>).</p>
+        </div>
+      </div>
+      <div class="tab-body" data-body="help" hidden><div class="help" id="help-view"></div></div>
+    </div>
+  </section>
+</main>
+<script type="module" src="src/app.js"></script>
+</body>
+</html>

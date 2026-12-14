@@ -1,0 +1,3171 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DPS Studio – návrhy DPS pro Fusion z tvých knihoven</title>
+<style>
+:root {
+  --bg: #f3f1ec;
+  --card: #fff;
+  --ink: #1d232a;
+  --muted: #6b7280;
+  --line: #e2ded5;
+  --accent: #1f6f50;
+  --accent-ink: #fff;
+  --warn: #9a6700;
+  --err: #b42318;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+}
+h1, h2, h3 { margin: 0; }
+h2 { font-size: 15px; margin-bottom: 8px; }
+h3 { font-size: 14px; margin: 14px 0 6px; }
+button {
+  font: inherit;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  border-radius: 6px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: #b9b3a6; }
+button:disabled { opacity: 0.45; cursor: default; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button.primary:hover:not(:disabled) { filter: brightness(1.08); }
+button.ghost { background: transparent; color: #e8efe9; border-color: #4b5b53; }
+input[type="number"], input[type="search"], input[type="password"], input[type="text"], textarea {
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px 8px;
+  background: #fff;
+  color: var(--ink);
+}
+input[type="number"] { width: 64px; }
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: #1e2b25;
+  color: #f2f5f3;
+}
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand h1 { font-size: 18px; }
+.brand p { margin: 0; font-size: 12px; color: #b8c7bf; }
+.logo { font-size: 28px; color: #7bd3a8; }
+.top-actions { display: flex; gap: 8px; }
+
+.layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 300px minmax(360px, 1fr) minmax(420px, 1.25fr);
+  gap: 12px;
+  padding: 12px;
+}
+.col { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.col-mid .card, .col-right .card { flex: 1; }
+.grow { flex: 1; }
+.row { display: flex; align-items: center; }
+.between { justify-content: space-between; }
+.gap { gap: 8px; }
+.hint { color: var(--muted); font-size: 12px; margin: 6px 0; }
+
+.drop {
+  display: block;
+  border: 2px dashed #c9c2b3;
+  border-radius: 8px;
+  padding: 14px;
+  text-align: center;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+}
+.drop.over { border-color: var(--accent); background: #eef7f2; color: var(--ink); }
+.lib-list { list-style: none; padding: 0; margin: 8px 0 0; max-height: 170px; overflow: auto; }
+.lib-list li {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 4px 6px; border-bottom: 1px solid #f0ede6; font-size: 13px;
+}
+.lib-list li small { color: var(--muted); }
+.lib-list button { padding: 0 6px; border: none; color: var(--muted); }
+
+#search { width: 100%; }
+.results { list-style: none; padding: 0; margin: 0; overflow: auto; flex: 1; min-height: 80px; }
+.results li { padding: 6px 4px; border-bottom: 1px solid #f0ede6; }
+.results .name { font-weight: 600; }
+.results .lib { color: var(--muted); font-size: 12px; margin-left: 4px; }
+.results .desc { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.results .pk { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.results .pk button { padding: 1px 6px; font-size: 12px; font-family: var(--mono); }
+
+.settings { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 8px; font-size: 13px; }
+.settings input[type="number"] { width: 56px; padding: 3px 5px; }
+.check { display: inline-flex; align-items: center; gap: 5px; }
+#editor {
+  flex: 1;
+  min-height: 260px;
+  width: 100%;
+  resize: none;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre;
+  tab-size: 4;
+}
+.messages { list-style: none; padding: 0; margin: 8px 0 0; max-height: 170px; overflow: auto; font-size: 13px; }
+.messages li { padding: 3px 6px; border-radius: 4px; cursor: pointer; }
+.messages li:hover { background: #f6f4ef; }
+.messages .err { color: var(--err); }
+.messages .warn { color: var(--warn); }
+.messages .ok { color: var(--accent); }
+.messages .ln { font-family: var(--mono); color: var(--muted); margin-right: 6px; }
+
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 6px 10px; }
+.tabs button.active { border-bottom-color: var(--accent); font-weight: 600; }
+.downloads { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.stats { color: var(--muted); font-size: 12px; margin-left: auto; }
+.tab-body { flex: 1; min-height: 0; overflow: auto; }
+.view { width: 100%; }
+.view.empty { color: var(--muted); padding: 30px 10px; text-align: center; }
+.view svg { width: 100%; height: auto; display: block; border-radius: 6px; }
+#sch-view svg { min-width: 700px; }
+
+table.bom { border-collapse: collapse; width: 100%; font-size: 13px; }
+table.bom th, table.bom td { border-bottom: 1px solid #eee9df; padding: 4px 6px; text-align: left; vertical-align: top; }
+table.bom th { background: #f7f5f0; position: sticky; top: 0; }
+
+.ai p, .ai ol { margin: 6px 0; }
+.ai label.block, .help label.block { display: block; margin: 8px 0; }
+.ai label.block input, .ai label.block textarea { display: block; width: 100%; margin-top: 3px; }
+.help { font-size: 13.5px; padding-right: 6px; }
+.help h3:first-child { margin-top: 0; }
+.help code, .ai code { font-family: var(--mono); background: #f3f1ec; padding: 0 3px; border-radius: 3px; }
+.help pre { font-family: var(--mono); background: #f7f5f0; padding: 8px; border-radius: 6px; overflow: auto; }
+
+@media (max-width: 1100px) {
+  .layout { grid-template-columns: 1fr; }
+  #editor { min-height: 320px; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">▦</span>
+    <div>
+      <h1>DPS Studio</h1>
+      <p>schéma + deska pro Fusion Electronics ze součástek z tvých knihoven</p>
+    </div>
+  </div>
+  <nav class="top-actions">
+    <button id="btn-example" class="ghost" title="Nahraje ukázkovou knihovnu a zapojení testeru NE555/556">Ukázka</button>
+    <button id="btn-help" class="ghost">Návod</button>
+  </nav>
+</header>
+
+<main class="layout">
+  <!-- ======================================================= libraries + search -->
+  <aside class="col col-left">
+    <section class="card">
+      <h2>1. Knihovny</h2>
+      <label id="drop" class="drop" tabindex="0">
+        <input id="file-libs" type="file" accept=".lbr,.sch,.brd,.xml" multiple hidden>
+        <strong>Přetáhni sem .lbr</strong> (export knihovny z Fusionu)<br>
+        nebo .sch, ve kterém tvoje součástky už jsou
+      </label>
+      <ul id="lib-list" class="lib-list"></ul>
+    </section>
+    <section class="card grow">
+      <h2>2. Najdi součástku</h2>
+      <input id="search" type="search" placeholder="např. 0207, NE555, LED 5mm, svorkovnice" autocomplete="off">
+      <p class="hint">Kliknutím na pouzdro přidáš součástku do zapojení.</p>
+      <ul id="results" class="results"></ul>
+    </section>
+  </aside>
+
+  <!-- ======================================================= editor -->
+  <section class="col col-mid">
+    <div class="card">
+      <div class="row between">
+        <h2>3. Zapojení</h2>
+        <div class="row gap">
+          <button id="btn-generate" class="primary">Vygenerovat ▶</button>
+        </div>
+      </div>
+      <div class="settings">
+        <label>Deska <input id="set-w" type="number" min="5" step="1"> × <input id="set-h" type="number" min="5" step="1"> mm</label>
+        <label>Spoje <input id="set-width" type="number" min="4" step="1"> mil</label>
+        <label>Mezera <input id="set-clear" type="number" min="4" step="1"> mil</label>
+        <label>Rozestup <input id="set-gap" type="number" min="0" step="0.1"> mm</label>
+        <label class="check"><input id="set-single" type="checkbox"> jednostranná (Bottom)</label>
+      </div>
+      <textarea id="editor" spellcheck="false" wrap="off" placeholder="title …&#10;board 70x50&#10;part R1 R-EU_:0207/10 1k&#10;net VCC: R1.1 IO1.8"></textarea>
+      <ul id="messages" class="messages"></ul>
+    </div>
+  </section>
+
+  <!-- ======================================================= output -->
+  <section class="col col-right">
+    <div class="card grow">
+      <div class="tabs" role="tablist">
+        <button data-tab="board" class="active">Deska</button>
+        <button data-tab="sch">Schéma</button>
+        <button data-tab="bom">Rozpiska</button>
+        <button data-tab="ai">AI návrh</button>
+        <button data-tab="help">Návod</button>
+      </div>
+      <div class="downloads">
+        <button id="dl-zip" class="primary" disabled>Stáhnout vše (.zip)</button>
+        <button id="dl-sch" disabled>.sch</button>
+        <button id="dl-brd" disabled>.brd</button>
+        <button id="dl-bom" disabled>rozpiska .csv</button>
+        <span id="stats" class="stats"></span>
+      </div>
+      <div class="tab-body" data-body="board"><div id="board-view" class="view empty">Nahraj knihovnu, napiš zapojení a dej <b>Vygenerovat</b>.</div></div>
+      <div class="tab-body" data-body="sch" hidden><div id="sch-view" class="view empty">Schéma se ukáže po vygenerování.</div></div>
+      <div class="tab-body" data-body="bom" hidden><div id="bom-view" class="view empty">Rozpiska se ukáže po vygenerování.</div></div>
+      <div class="tab-body" data-body="ai" hidden>
+        <div class="ai">
+          <p>Claude přečte zadání (PDF nebo obrázek schématu) a napíše zapojení <b>jen ze součástek z tvých nahraných knihoven</b>.</p>
+          <label class="block">Poznámky k zadání (nepovinné)
+            <textarea id="ai-notes" rows="3" placeholder="např. Úloha 29, deska max 70×50 mm, kondenzátory mám E2-5"></textarea>
+          </label>
+          <h3>A) Bez API klíče – přes Claude.ai</h3>
+          <ol>
+            <li><button id="btn-copy-prompt">Zkopírovat prompt</button> (obsahuje katalog tvých součástek)</li>
+            <li>V Claude.ai vlož prompt a přilož PDF se zadáním.</li>
+            <li>Odpověď vlož do pole <b>Zapojení</b> a dej <b>Vygenerovat</b>.</li>
+          </ol>
+          <h3>B) Přímo odsud – vlastní API klíč</h3>
+          <label class="block">Anthropic API klíč <input id="ai-key" type="password" placeholder="sk-ant-…" autocomplete="off"></label>
+          <label class="check"><input id="ai-remember" type="checkbox"> zapamatovat v tomto prohlížeči</label>
+          <label class="block">Zadání (PDF / PNG / JPG) <input id="ai-file" type="file" accept=".pdf,.png,.jpg,.jpeg"></label>
+          <button id="btn-ai" class="primary">Navrhnout zapojení</button>
+          <p id="ai-status" class="hint"></p>
+          <p class="hint">Klíč se posílá jen na api.anthropic.com. Volání je placené z tvého API účtu (model <span id="ai-model"></span>).</p>
+        </div>
+      </div>
+      <div class="tab-body" data-body="help" hidden><div class="help" id="help-view"></div></div>
+    </div>
+  </section>
+</main>
+<script>
+(() => {
+"use strict";
+// ---- src/xml.js
+const __m0 = (() => {
+
+// Minimal XML parser / serializer for EAGLE / Fusion Electronics files (.lbr, .sch, .brd).
+// Zero dependencies so the same code runs in the browser and in Node tests.
+//
+// Element node: { name, attrs: {..} (insertion ordered), children: [node...] }
+// Text node:    { text }
+
+const ENTITIES = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" };
+
+function decodeEntities(s) {
+  if (s.indexOf("&") < 0) return s;
+  return s.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);/g, (m, e) => {
+    if (e[0] === "#") {
+      const code = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : m;
+    }
+    return Object.prototype.hasOwnProperty.call(ENTITIES, e) ? ENTITIES[e] : m;
+  });
+}
+
+function escapeText(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function escapeAttr(s) {
+  return String(s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+    .replace(/\n/g, "&#10;").replace(/\r/g, "&#13;").replace(/\t/g, "&#9;");
+}
+
+class XmlError extends Error {}
+
+/** Parse an XML document and return its root element. */
+function parseXml(src) {
+  let i = 0;
+  const n = src.length;
+  if (src.charCodeAt(0) === 0xfeff) i = 1;
+  const root = { name: "#document", attrs: {}, children: [] };
+  const stack = [root];
+  const err = (msg) => {
+    const line = src.slice(0, i).split("\n").length;
+    throw new XmlError(`XML chyba na řádku ${line}: ${msg}`);
+  };
+  const nameRe = /[A-Za-z_:][-A-Za-z0-9_:.]*/y;
+  const attrRe = /\s*([A-Za-z_:][-A-Za-z0-9_:.]*)\s*=\s*("([^"]*)"|'([^']*)')/y;
+
+  while (i < n) {
+    const lt = src.indexOf("<", i);
+    if (lt < 0) {
+      pushText(src.slice(i));
+      break;
+    }
+    if (lt > i) pushText(src.slice(i, lt));
+    i = lt;
+    if (src.startsWith("<!--", i)) {
+      const e = src.indexOf("-->", i + 4);
+      if (e < 0) err("neukončený komentář");
+      i = e + 3;
+    } else if (src.startsWith("<![CDATA[", i)) {
+      const e = src.indexOf("]]>", i + 9);
+      if (e < 0) err("neukončená CDATA");
+      top().children.push({ text: src.slice(i + 9, e) });
+      i = e + 3;
+    } else if (src.startsWith("<?", i)) {
+      const e = src.indexOf("?>", i + 2);
+      if (e < 0) err("neukončená instrukce");
+      i = e + 2;
+    } else if (src.startsWith("<!", i)) {
+      // DOCTYPE (may contain an internal subset in [...])
+      let depth = 0;
+      let j = i + 2;
+      for (; j < n; j++) {
+        const c = src[j];
+        if (c === "[") depth++;
+        else if (c === "]") depth--;
+        else if (c === ">" && depth <= 0) break;
+      }
+      i = j + 1;
+    } else if (src[i + 1] === "/") {
+      nameRe.lastIndex = i + 2;
+      const m = nameRe.exec(src);
+      if (!m) err("chybný uzavírací tag");
+      const el = stack.pop();
+      if (!el || el.name !== m[0]) err(`neočekávané </${m[0]}>, čekal jsem </${el ? el.name : "?"}>`);
+      const gt = src.indexOf(">", nameRe.lastIndex);
+      if (gt < 0) err("neukončený tag");
+      i = gt + 1;
+    } else {
+      nameRe.lastIndex = i + 1;
+      const m = nameRe.exec(src);
+      if (!m) err("chybný tag");
+      const el = { name: m[0], attrs: {}, children: [] };
+      let j = nameRe.lastIndex;
+      for (;;) {
+        attrRe.lastIndex = j;
+        const a = attrRe.exec(src);
+        if (!a) break;
+        el.attrs[a[1]] = decodeEntities(a[3] !== undefined ? a[3] : a[4]);
+        j = attrRe.lastIndex;
+      }
+      while (j < n && /\s/.test(src[j])) j++;
+      top().children.push(el);
+      if (src[j] === "/" && src[j + 1] === ">") {
+        i = j + 2;
+      } else if (src[j] === ">") {
+        stack.push(el);
+        i = j + 1;
+      } else {
+        err(`chybný zápis atributů v <${el.name}>`);
+      }
+    }
+  }
+  if (stack.length !== 1) err(`neukončený element <${top().name}>`);
+  const el = root.children.find((c) => c.name);
+  if (!el) err("dokument neobsahuje žádný element");
+  return el;
+
+  function top() {
+    return stack[stack.length - 1];
+  }
+  function pushText(t) {
+    if (stack.length === 1) return; // whitespace outside the root
+    top().children.push({ text: decodeEntities(t) });
+  }
+}
+
+/** Serialize an element (compact: no added whitespace, keeps existing text nodes). */
+function serialize(node) {
+  if (node.text !== undefined) return escapeText(node.text);
+  let s = "<" + node.name;
+  for (const k in node.attrs) {
+    const v = node.attrs[k];
+    if (v === undefined || v === null) continue;
+    s += " " + k + '="' + escapeAttr(v) + '"';
+  }
+  if (!node.children || node.children.length === 0) return s + "/>";
+  s += ">";
+  for (const c of node.children) s += serialize(c);
+  return s + "</" + node.name + ">";
+}
+
+/** Pretty serialization: one element per line for element-only content (EAGLE style). */
+function serializePretty(node, indent = "") {
+  if (node.text !== undefined) return escapeText(node.text);
+  const kids = node.children || [];
+  const hasText = kids.some((c) => c.text !== undefined && c.text.trim() !== "");
+  if (hasText || kids.length === 0) return indent + serialize(node);
+  let s = indent + "<" + node.name;
+  for (const k in node.attrs) {
+    const v = node.attrs[k];
+    if (v === undefined || v === null) continue;
+    s += " " + k + '="' + escapeAttr(v) + '"';
+  }
+  s += ">\n";
+  for (const c of kids) {
+    if (c.text !== undefined) continue; // whitespace between elements
+    s += serializePretty(c, indent) + "\n";
+  }
+  return s + indent + "</" + node.name + ">";
+}
+
+// ----------------------------------------------------------------------------- helpers
+function el(name, attrs = {}, children = []) {
+  const a = {};
+  for (const k in attrs) if (attrs[k] !== undefined && attrs[k] !== null && attrs[k] !== "") a[k] = String(attrs[k]);
+  return { name, attrs: a, children };
+}
+
+function kids(node, name) {
+  if (!node || !node.children) return [];
+  return node.children.filter((c) => c.name && (name === undefined || c.name === name));
+}
+
+function kid(node, name) {
+  if (!node || !node.children) return null;
+  for (const c of node.children) if (c.name === name) return c;
+  return null;
+}
+
+/** Follow a "a/b/c" path of first-matching children. */
+function path(node, p) {
+  let cur = node;
+  for (const part of p.split("/")) {
+    cur = kid(cur, part);
+    if (!cur) return null;
+  }
+  return cur;
+}
+
+function textOf(node) {
+  if (!node) return "";
+  if (node.text !== undefined) return node.text;
+  return (node.children || []).map(textOf).join("");
+}
+
+function cloneNode(node) {
+  if (node.text !== undefined) return { text: node.text };
+  return { name: node.name, attrs: { ...node.attrs }, children: (node.children || []).map(cloneNode) };
+}
+
+return { decodeEntities, escapeText, escapeAttr, XmlError, parseXml, serialize, serializePretty, el, kids, kid, path, textOf, cloneNode };
+})();
+// ---- src/geometry.js
+const __m1 = (() => {
+
+// Geometry helpers for EAGLE coordinates (mm) and rotations ("R90", "MR180", "SR45" ...).
+
+const INCH = 25.4;
+const MIL = INCH / 1000;
+const GRID = 2.54; // 0.1 inch
+
+function parseRot(rot) {
+  const s = rot || "R0";
+  const m = /^(M?)(S?)(M?)R(-?[0-9.]+)$/.exec(s);
+  if (!m) return { mirror: false, spin: false, angle: 0 };
+  return { mirror: !!(m[1] || m[3]), spin: !!m[2], angle: ((parseFloat(m[4]) % 360) + 360) % 360 };
+}
+
+function rotString({ mirror = false, angle = 0 }) {
+  return (mirror ? "M" : "") + "R" + fmt(((angle % 360) + 360) % 360);
+}
+
+/** Transform a local point by an EAGLE rotation and translate to (ox, oy). Mirror first, then rotate CCW. */
+function xform(x, y, rot, ox = 0, oy = 0) {
+  const r = typeof rot === "string" ? parseRot(rot) : rot;
+  let px = r.mirror ? -x : x;
+  const py = y;
+  const a = (r.angle * Math.PI) / 180;
+  const c = cos(a);
+  const s = sin(a);
+  return [ox + px * c - py * s, oy + px * s + py * c];
+}
+
+// exact values for multiples of 90 degrees (keeps coordinates on grid)
+function cos(a) {
+  const d = Math.round((a * 180) / Math.PI);
+  if (Math.abs((a * 180) / Math.PI - d) < 1e-9 && d % 90 === 0) return [1, 0, -1, 0][((d / 90) % 4 + 4) % 4];
+  return Math.cos(a);
+}
+function sin(a) {
+  const d = Math.round((a * 180) / Math.PI);
+  if (Math.abs((a * 180) / Math.PI - d) < 1e-9 && d % 90 === 0) return [0, 1, 0, -1][((d / 90) % 4 + 4) % 4];
+  return Math.sin(a);
+}
+
+function fmt(v) {
+  if (typeof v !== "number") return String(v);
+  const r = Math.round(v * 10000) / 10000;
+  return String(Object.is(r, -0) ? 0 : r);
+}
+
+function snap(v, g = GRID) {
+  return Math.round(v / g) * g;
+}
+
+class BBox {
+  constructor() {
+    this.x1 = Infinity;
+    this.y1 = Infinity;
+    this.x2 = -Infinity;
+    this.y2 = -Infinity;
+  }
+  add(x, y, r = 0) {
+    if (x - r < this.x1) this.x1 = x - r;
+    if (y - r < this.y1) this.y1 = y - r;
+    if (x + r > this.x2) this.x2 = x + r;
+    if (y + r > this.y2) this.y2 = y + r;
+    return this;
+  }
+  addBox(b) {
+    if (b.empty) return this;
+    this.add(b.x1, b.y1);
+    this.add(b.x2, b.y2);
+    return this;
+  }
+  get empty() {
+    return this.x1 === Infinity;
+  }
+  get w() {
+    return this.empty ? 0 : this.x2 - this.x1;
+  }
+  get h() {
+    return this.empty ? 0 : this.y2 - this.y1;
+  }
+  get cx() {
+    return (this.x1 + this.x2) / 2;
+  }
+  get cy() {
+    return (this.y1 + this.y2) / 2;
+  }
+  /** Bounding box of this box transformed by rot and translated. */
+  transformed(rot, ox = 0, oy = 0) {
+    const b = new BBox();
+    if (this.empty) return b;
+    for (const [x, y] of [[this.x1, this.y1], [this.x2, this.y1], [this.x2, this.y2], [this.x1, this.y2]]) {
+      const [tx, ty] = xform(x, y, rot, ox, oy);
+      b.add(tx, ty);
+    }
+    return b;
+  }
+  inflate(d) {
+    const b = new BBox();
+    if (this.empty) return b;
+    b.x1 = this.x1 - d;
+    b.y1 = this.y1 - d;
+    b.x2 = this.x2 + d;
+    b.y2 = this.y2 + d;
+    return b;
+  }
+  overlaps(o) {
+    return !(o.x1 >= this.x2 || o.x2 <= this.x1 || o.y1 >= this.y2 || o.y2 <= this.y1);
+  }
+  inside(o) {
+    return this.x1 >= o.x1 - 1e-6 && this.y1 >= o.y1 - 1e-6 && this.x2 <= o.x2 + 1e-6 && this.y2 <= o.y2 + 1e-6;
+  }
+}
+
+/** Point on a wire arc: EAGLE wires may carry curve="angle" (degrees, CCW from p1 to p2). */
+function arcPoints(x1, y1, x2, y2, curve, steps = 8) {
+  const c = parseFloat(curve || 0);
+  if (!c) return [[x1, y1], [x2, y2]];
+  const a = (c * Math.PI) / 180;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const chord = Math.hypot(dx, dy);
+  if (chord === 0) return [[x1, y1]];
+  const r = chord / (2 * Math.sin(Math.abs(a) / 2));
+  // center: midpoint offset perpendicular to chord
+  const mx = (x1 + x2) / 2;
+  const my = (y1 + y2) / 2;
+  const h = Math.sqrt(Math.max(0, r * r - (chord / 2) ** 2)) * (Math.abs(a) > Math.PI ? -1 : 1);
+  const sign = a > 0 ? 1 : -1;
+  const cx = mx - (sign * h * dy) / chord;
+  const cy = my + (sign * h * dx) / chord;
+  const a0 = Math.atan2(y1 - cy, x1 - cx);
+  const pts = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = a0 + (a * i) / steps;
+    pts.push([cx + r * Math.cos(t), cy + r * Math.sin(t)]);
+  }
+  return pts;
+}
+
+const PIN_LENGTH = { point: 0, short: 2.54, middle: 5.08, long: 7.62 };
+
+return { INCH, MIL, GRID, parseRot, rotString, xform, fmt, snap, BBox, arcPoints, PIN_LENGTH };
+})();
+// ---- src/library.js
+const __m2 = (() => {
+const { parseXml, kid, kids, path, textOf } = __m0;
+const { BBox, PIN_LENGTH, arcPoints, parseRot, xform } = __m1;
+// Fusion Electronics / EAGLE library model.
+// Loads libraries from exported .lbr files, or from the libraries embedded in a .sch (or .brd).
+// The original XML nodes are kept untouched so generated designs embed exactly the user's parts
+// (same footprints, symbols, URNs and 3D-model links).
+
+
+class LibraryError extends Error {}
+
+/**
+ * Parse one file. Returns { kind, libraries: [Library], note }.
+ * kind: "lbr" | "sch" | "brd".
+ */
+function loadLibraryFile(fileName, text) {
+  const root = parseXml(text);
+  if (root.name !== "eagle") throw new LibraryError(`${fileName}: není to soubor EAGLE/Fusion (kořen <${root.name}>)`);
+  const drawing = kid(root, "drawing");
+  if (!drawing) throw new LibraryError(`${fileName}: chybí <drawing>`);
+  const base = fileName.replace(/^.*[\\/]/, "").replace(/\.(lbr|sch|brd|xml)$/i, "");
+  const sourceLayers = kids(kid(drawing, "layers"), "layer");
+  const lib = kid(drawing, "library");
+  if (lib) {
+    return { kind: "lbr", libraries: [new Library(lib, { name: lib.attrs.name || base, fileName, sourceLayers })] };
+  }
+  const sch = kid(drawing, "schematic");
+  if (sch) {
+    const libs = kids(kid(sch, "libraries"), "library").map((l) => new Library(l, { name: l.attrs.name, fileName, sourceLayers }));
+    return { kind: "sch", libraries: libs };
+  }
+  const brd = kid(drawing, "board");
+  if (brd) {
+    const libs = kids(kid(brd, "libraries"), "library").map((l) => new Library(l, { name: l.attrs.name, fileName, sourceLayers }));
+    return {
+      kind: "brd",
+      libraries: libs,
+      note: "Deska (.brd) obsahuje jen pouzdra bez schematických značek – pro návrh nahraj .lbr nebo .sch.",
+    };
+  }
+  throw new LibraryError(`${fileName}: neobsahuje knihovnu, schéma ani desku`);
+}
+
+function stripHtml(s) {
+  return String(s || "")
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+class Library {
+  constructor(node, { name, fileName, sourceLayers = [] }) {
+    this.node = node;
+    this.sourceLayers = sourceLayers;
+    this.name = name;
+    this.urn = node.attrs.urn || "";
+    this.fileName = fileName || "";
+    this.description = stripHtml(textOf(kid(node, "description")));
+    this.packages = new Map();
+    this.packages3d = new Map();
+    this.symbols = new Map();
+    this.devicesets = new Map();
+    for (const p of kids(kid(node, "packages"), "package")) this.packages.set(p.attrs.name, new Package(p));
+    for (const p of kids(kid(node, "packages3d"), "package3d")) this.packages3d.set(p.attrs.urn, p);
+    for (const s of kids(kid(node, "symbols"), "symbol")) this.symbols.set(s.attrs.name, new SymbolDef(s));
+    for (const d of kids(kid(node, "devicesets"), "deviceset")) this.devicesets.set(d.attrs.name, new DeviceSet(d, this));
+  }
+
+  get id() {
+    return `${this.fileName}#${this.name}`;
+  }
+}
+
+class Package {
+  constructor(node) {
+    this.node = node;
+    this.name = node.attrs.name;
+    this.description = stripHtml(textOf(kid(node, "description")));
+    this.pads = new Map(); // name -> {x, y, kind, w, h, drill, layer, shape}
+    for (const c of kids(node)) {
+      const a = c.attrs;
+      if (c.name === "pad") {
+        const drill = num(a.drill, 0.8);
+        let dia = num(a.diameter, 0);
+        if (!dia) dia = Math.max(drill + 0.5, drill * 1.5);
+        const long = a.shape === "long" || a.shape === "offset";
+        const r = parseRot(a.rot);
+        let w = long ? dia * 2 : dia;
+        let h = dia;
+        if (r.angle === 90 || r.angle === 270) [w, h] = [h, w];
+        this.pads.set(a.name, { x: num(a.x), y: num(a.y), kind: "pad", w, h, drill, layer: 0, shape: a.shape || "round" });
+      } else if (c.name === "smd") {
+        const r = parseRot(a.rot);
+        let w = num(a.dx);
+        let h = num(a.dy);
+        if (r.angle === 90 || r.angle === 270) [w, h] = [h, w];
+        this.pads.set(a.name, { x: num(a.x), y: num(a.y), kind: "smd", w, h, drill: 0, layer: num(a.layer, 1), shape: "rect" });
+      }
+    }
+    this.isSmd = [...this.pads.values()].some((p) => p.kind === "smd");
+    this.isTht = [...this.pads.values()].some((p) => p.kind === "pad");
+    this._bbox = null;
+  }
+
+  /** Body + pads bounding box in package coordinates (ignores >NAME/>VALUE texts). */
+  get bbox() {
+    if (this._bbox) return this._bbox;
+    const b = new BBox();
+    for (const p of this.pads.values()) {
+      b.add(p.x - p.w / 2, p.y - p.h / 2);
+      b.add(p.x + p.w / 2, p.y + p.h / 2);
+    }
+    const body = new BBox();
+    for (const c of kids(this.node)) {
+      const a = c.attrs;
+      const layer = num(a.layer, 0);
+      if (![1, 16, 21, 22, 51, 52].includes(layer) && c.name !== "hole") continue;
+      addShape(body, c);
+    }
+    // ignore absurd silkscreen (e.g. board-size outlines in some libraries)
+    if (!body.empty && body.w < 200 && body.h < 200) b.addBox(body);
+    if (b.empty) b.add(0, 0, 1);
+    this._bbox = b;
+    return b;
+  }
+}
+
+class SymbolDef {
+  constructor(node) {
+    this.node = node;
+    this.name = node.attrs.name;
+    this.pins = new Map(); // name -> {x, y, rot, length, direction, visible}
+    for (const p of kids(node, "pin")) {
+      const a = p.attrs;
+      this.pins.set(a.name, {
+        name: a.name,
+        x: num(a.x),
+        y: num(a.y),
+        rot: a.rot || "R0",
+        length: PIN_LENGTH[a.length || "long"] ?? 7.62,
+        direction: a.direction || "io",
+        visible: a.visible || "both",
+      });
+    }
+    this._bbox = null;
+  }
+
+  /** Direction pointing away from the body at a pin, as a unit vector. */
+  outward(pinName) {
+    const p = this.pins.get(pinName);
+    const [x, y] = xform(1, 0, p.rot);
+    return [-Math.round(x), -Math.round(y)];
+  }
+
+  get bbox() {
+    if (this._bbox) return this._bbox;
+    const b = new BBox();
+    for (const c of kids(this.node)) {
+      if (c.name === "pin") {
+        const p = this.pins.get(c.attrs.name);
+        const [ex, ey] = xform(p.length, 0, p.rot, p.x, p.y);
+        b.add(p.x, p.y);
+        b.add(ex, ey);
+      } else if (c.name !== "text") {
+        addShape(b, c);
+      }
+    }
+    if (b.empty) b.add(0, 0, 2.54);
+    this._bbox = b;
+    return b;
+  }
+}
+
+class DeviceSet {
+  constructor(node, lib) {
+    const a = node.attrs;
+    this.node = node;
+    this.lib = lib;
+    this.name = a.name;
+    this.prefix = a.prefix || "";
+    this.uservalue = a.uservalue === "yes";
+    this.description = stripHtml(textOf(kid(node, "description")));
+    this.gates = kids(kid(node, "gates"), "gate").map((g) => ({
+      name: g.attrs.name,
+      symbol: g.attrs.symbol,
+      x: num(g.attrs.x),
+      y: num(g.attrs.y),
+      addlevel: g.attrs.addlevel || "next",
+    }));
+    this.devices = kids(kid(node, "devices"), "device").map((d) => {
+      const connects = kids(kid(d, "connects"), "connect").map((c) => ({
+        gate: c.attrs.gate,
+        pin: c.attrs.pin,
+        pads: (c.attrs.pad || "").split(/\s+/).filter(Boolean),
+      }));
+      const technologies = kids(kid(d, "technologies"), "technology").map((t) => t.attrs.name);
+      const pkg3d = kids(kid(d, "package3dinstances"), "package3dinstance").map((p) => p.attrs.package3d_urn);
+      return {
+        name: d.attrs.name || "",
+        package: d.attrs.package || null,
+        connects,
+        technologies: technologies.length ? technologies : [""],
+        package3dUrns: pkg3d,
+        node: d,
+      };
+    });
+  }
+
+  symbolOf(gateName) {
+    const g = this.gates.find((x) => x.name === gateName);
+    return g ? this.lib.symbols.get(g.symbol) : null;
+  }
+
+  /** All pins of all gates: [{gate, pin, direction}] */
+  allPins() {
+    const out = [];
+    for (const g of this.gates) {
+      const s = this.lib.symbols.get(g.symbol);
+      if (!s) continue;
+      for (const p of s.pins.values()) out.push({ gate: g.name, pin: p.name, direction: p.direction });
+    }
+    return out;
+  }
+
+  /** Default part value for uservalue="no" devicesets (EAGLE rule: * = technology, ? = device). */
+  fullName(device, technology) {
+    let n = this.name;
+    const hasStar = n.includes("*");
+    const hasQ = n.includes("?");
+    n = hasStar ? n.replace("*", technology) : n + technology;
+    n = hasQ ? n.replace("?", device) : n + device;
+    return n;
+  }
+}
+
+function num(v, d = 0) {
+  const x = parseFloat(v);
+  return Number.isFinite(x) ? x : d;
+}
+
+function addShape(b, c) {
+  const a = c.attrs;
+  const w2 = num(a.width) / 2;
+  switch (c.name) {
+    case "wire":
+      for (const [x, y] of arcPoints(num(a.x1), num(a.y1), num(a.x2), num(a.y2), a.curve, 6)) b.add(x, y, w2);
+      break;
+    case "circle":
+      b.add(num(a.x), num(a.y), num(a.radius) + w2);
+      break;
+    case "rectangle": {
+      const cx = (num(a.x1) + num(a.x2)) / 2;
+      const cy = (num(a.y1) + num(a.y2)) / 2;
+      for (const [x, y] of [[a.x1, a.y1], [a.x2, a.y1], [a.x2, a.y2], [a.x1, a.y2]]) {
+        const [tx, ty] = xform(num(x) - cx, num(y) - cy, a.rot || "R0", cx, cy);
+        b.add(tx, ty);
+      }
+      break;
+    }
+    case "polygon":
+      for (const v of kids(c, "vertex")) b.add(num(v.attrs.x), num(v.attrs.y), w2);
+      break;
+    case "hole":
+      b.add(num(a.x), num(a.y), num(a.drill) / 2);
+      break;
+    case "frame":
+      b.add(num(a.x1), num(a.y1));
+      b.add(num(a.x2), num(a.y2));
+      break;
+    default:
+      break;
+  }
+}
+
+// ----------------------------------------------------------------------------- catalog / search
+/**
+ * Flatten libraries into catalog entries (one per deviceset) for search and the AI prompt.
+ */
+function buildCatalog(libraries) {
+  const out = [];
+  for (const lib of libraries) {
+    for (const ds of lib.devicesets.values()) {
+      const pins = ds.allPins();
+      out.push({
+        lib,
+        ds,
+        key: `${lib.name}:${ds.name}`,
+        devices: ds.devices.map((d) => ({ name: d.name, package: d.package, technologies: d.technologies })),
+        pins,
+        hasPackage: ds.devices.some((d) => d.package),
+        search: [lib.name, ds.name, ds.prefix, ds.description, ...ds.devices.map((d) => `${d.name} ${d.package || ""} ${d.technologies.join(" ")}`)]
+          .join(" ")
+          .toLowerCase(),
+      });
+    }
+  }
+  return out;
+}
+
+function searchCatalog(catalog, query, limit = 60) {
+  const q = query.toLowerCase().trim();
+  if (!q) return catalog.slice(0, limit);
+  const toks = q.split(/\s+/);
+  const scored = [];
+  for (const e of catalog) {
+    let score = 0;
+    let ok = true;
+    for (const t of toks) {
+      const i = e.search.indexOf(t);
+      if (i < 0) {
+        ok = false;
+        break;
+      }
+      const dsn = e.ds.name.toLowerCase();
+      if (dsn === t) score += 100;
+      else if (dsn.startsWith(t)) score += 40;
+      else if (dsn.includes(t)) score += 20;
+      else score += 5;
+    }
+    if (ok) scored.push([score - e.ds.name.length * 0.01, e]);
+  }
+  scored.sort((a, b) => b[0] - a[0]);
+  return scored.slice(0, limit).map((x) => x[1]);
+}
+
+
+return { LibraryError, loadLibraryFile, stripHtml, Library, Package, SymbolDef, DeviceSet, buildCatalog, searchCatalog, path };
+})();
+// ---- src/design.js
+const __m3 = (() => {
+const { MIL } = __m1;
+// Circuit description ("zapojení") -> resolved design bound to real library parts.
+//
+// Text format (one statement per line, # starts a comment):
+//
+//   title Tester NE555 a NE556
+//   board 70x50                         # board size in mm (school max size)
+//   rules width=40mil clearance=40mil   # optional, school defaults otherwise
+//   part R1  R-EU_:0207/10  1k          # part <NAME> <deviceset>[:<device or package>] [value] [lib=..] [tech=..] [at=x,y,R90] [edge]
+//   part IO1 NE555:DIL8     lib=linear
+//   net VCC: R1.1 IO1.VCC IO1.4         # PART.PIN, PART.GATE.PIN or PART.<pad number>
+//
+// Pins are symbol pin names; a pad number of the footprint works too. "GND" matches GND@1, GND@2 ...
+
+const SCHOOL_RULES = Object.freeze({
+  widthMil: 40, // track width
+  clearanceMil: 40, // copper clearance
+  drillMinMil: 24,
+  gapMm: 1.5, // min. space between parts when auto-placing
+  edgeMm: 2.0, // keep parts this far from the board edge
+  singleSided: true, // Bottom copper only, Top = straight wire jumpers
+});
+
+const EDGE_PREFIXES = /^(X|J|K|CON|SV|ARK|SVORKA|KON)\d*$/i;
+
+function tokenize(line) {
+  const out = [];
+  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  let m;
+  while ((m = re.exec(line))) out.push(m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[3]);
+  return out;
+}
+
+function stripComment(line) {
+  let q = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (q) {
+      if (c === q) q = null;
+    } else if (c === '"' || c === "'") q = c;
+    else if (c === "#" || (c === "/" && line[i + 1] === "/")) return line.slice(0, i);
+  }
+  return line;
+}
+
+function parseLength(v, unitDefault) {
+  const m = /^(-?[0-9]*[.,]?[0-9]+)\s*(mm|mil|in|inch)?$/i.exec(String(v).trim());
+  if (!m) return NaN;
+  const x = parseFloat(m[1].replace(",", "."));
+  const u = (m[2] || unitDefault).toLowerCase();
+  if (u === "mm") return x;
+  if (u === "mil") return x * MIL;
+  return x * 25.4;
+}
+
+/** Parse the text into an unresolved design. */
+function parseDesign(text) {
+  const d = {
+    title: "",
+    board: { w: 70, h: 50, explicit: false },
+    rules: { ...SCHOOL_RULES },
+    parts: [],
+    nets: [],
+    errors: [],
+    warnings: [],
+  };
+  const netIndex = new Map();
+  const lines = String(text || "").split(/\r?\n/);
+  lines.forEach((raw, idx) => {
+    const line = idx + 1;
+    const s = stripComment(raw).trim();
+    if (!s) return;
+    const kw = s.split(/\s+/)[0].toLowerCase();
+    const rest = s.slice(s.indexOf(kw) + kw.length).trim();
+    try {
+      if (kw === "title" || kw === "název" || kw === "nazev") {
+        d.title = rest.replace(/^"(.*)"$/, "$1");
+      } else if (kw === "board" || kw === "deska") {
+        const m = /^([0-9.,]+)\s*[x×*]\s*([0-9.,]+)\s*(mm)?$/i.exec(rest);
+        if (!m) throw new Error('rozměr desky zapiš jako "board 70x50"');
+        d.board = { w: parseFloat(m[1].replace(",", ".")), h: parseFloat(m[2].replace(",", ".")), explicit: true };
+      } else if (kw === "rules" || kw === "pravidla") {
+        for (const t of tokenize(rest)) {
+          if (/^(school|skola|škola)$/i.test(t)) {
+            Object.assign(d.rules, SCHOOL_RULES);
+            continue;
+          }
+          const [k, v] = t.split("=");
+          const key = k.toLowerCase();
+          if (key === "width" || key === "sirka" || key === "šířka") d.rules.widthMil = parseLength(v, "mil") / MIL;
+          else if (key === "clearance" || key === "mezera" || key === "izolace") d.rules.clearanceMil = parseLength(v, "mil") / MIL;
+          else if (key === "gap" || key === "rozestup") d.rules.gapMm = parseLength(v, "mm");
+          else if (key === "edge" || key === "okraj") d.rules.edgeMm = parseLength(v, "mm");
+          else if (key === "drill" || key === "vrtani") d.rules.drillMinMil = parseLength(v, "mil") / MIL;
+          else if (key === "sides" || key === "strany") d.rules.singleSided = String(v) === "1";
+          else throw new Error(`neznámé pravidlo "${k}"`);
+        }
+        for (const k of ["widthMil", "clearanceMil", "gapMm", "edgeMm", "drillMinMil"]) {
+          if (!Number.isFinite(d.rules[k])) throw new Error(`chybná hodnota pravidla ${k}`);
+        }
+      } else if (kw === "part" || kw === "soucastka" || kw === "součástka") {
+        d.parts.push(parsePart(tokenize(rest), line));
+      } else if (kw === "net" || kw === "sit" || kw === "síť") {
+        const m = /^("[^"]+"|[^\s:=]+)\s*[:=]?\s*(.*)$/.exec(rest);
+        if (!m) throw new Error('síť zapiš jako "net VCC: R1.1 IO1.8"');
+        const name = normName(m[1].replace(/"/g, ""));
+        let net = netIndex.get(name);
+        if (!net) {
+          net = { name, refs: [], line };
+          netIndex.set(name, net);
+          d.nets.push(net);
+        }
+        for (const t of tokenize(m[2])) net.refs.push({ ref: t, line });
+      } else {
+        throw new Error(`neznámý příkaz "${kw}" (povolené: title, board, rules, part, net)`);
+      }
+    } catch (e) {
+      d.errors.push({ line, msg: e.message });
+    }
+  });
+  return d;
+}
+
+function normName(s) {
+  return String(s).trim().replace(/\s+/g, "_").toUpperCase();
+}
+
+function parsePart(toks, line) {
+  if (toks.length < 2) throw new Error('součástku zapiš jako "part R1 R-EU_:0207/10 1k"');
+  const p = { name: normName(toks[0]), spec: toks[1], value: null, lib: null, tech: null, at: null, edge: false, line };
+  const ci = p.spec.indexOf(":");
+  p.deviceset = ci >= 0 ? p.spec.slice(0, ci) : p.spec;
+  p.device = ci >= 0 ? p.spec.slice(ci + 1).replace(/^"(.*)"$/, "$1") : null;
+  for (const t of toks.slice(2)) {
+    const eq = t.indexOf("=");
+    const k = eq > 0 ? t.slice(0, eq).toLowerCase() : "";
+    const v = eq > 0 ? t.slice(eq + 1) : "";
+    if (k === "lib" || k === "knihovna") p.lib = v;
+    else if (k === "tech") p.tech = v;
+    else if (k === "value" || k === "hodnota") p.value = v;
+    else if (k === "at" || k === "pozice") {
+      const a = v.split(",");
+      const x = parseFloat(a[0]);
+      const y = parseFloat(a[1]);
+      const rot = (a[2] || "R0").toUpperCase();
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !/^M?R(0|90|180|270)$/.test(rot)) {
+        throw new Error(`chybná pozice "${v}" (např. at=10,20,R90)`);
+      }
+      p.at = { x, y, rot };
+    } else if (/^(edge|okraj)$/i.test(t)) p.edge = true;
+    else if (p.value === null) p.value = t;
+    else throw new Error(`nadbytečný údaj "${t}" u ${p.name}`);
+  }
+  return p;
+}
+
+// ----------------------------------------------------------------------------- resolution
+/**
+ * Bind a parsed design to library parts. `libraries` is an array of Library objects.
+ * Returns the same design object, extended with resolved parts/nets and errors/warnings.
+ */
+function resolveDesign(design, libraries) {
+  const d = design;
+  const byName = new Map();
+  const resolvedParts = [];
+  for (const p of d.parts) {
+    if (byName.has(p.name)) {
+      d.errors.push({ line: p.line, msg: `součástka ${p.name} je definovaná dvakrát` });
+      continue;
+    }
+    try {
+      const r = resolvePart(p, libraries, d.warnings);
+      byName.set(p.name, r);
+      resolvedParts.push(r);
+    } catch (e) {
+      d.errors.push({ line: p.line, msg: e.message });
+    }
+  }
+
+  const pinNet = new Map(); // "PART\u0000GATE\u0000PIN" -> net name
+  const nets = [];
+  for (const n of d.nets) {
+    const conns = [];
+    for (const { ref, line } of n.refs) {
+      try {
+        for (const c of resolvePinRef(ref, byName)) {
+          const key = `${c.part.name}\u0000${c.gate}\u0000${c.pin}`;
+          const prev = pinNet.get(key);
+          if (prev && prev !== n.name) throw new Error(`${ref} je už v síti ${prev}`);
+          if (prev === n.name) continue;
+          pinNet.set(key, n.name);
+          conns.push({ part: c.part, gate: c.gate, pin: c.pin, line });
+        }
+      } catch (e) {
+        d.errors.push({ line, msg: e.message });
+      }
+    }
+    nets.push({ name: n.name, conns, line: n.line });
+  }
+
+  // implicit connections: supply ("sup") and power ("pwr") pins join the net with their name
+  const netByName = new Map(nets.map((n) => [n.name, n]));
+  for (const p of resolvedParts) {
+    for (const { gate, pin, direction } of p.ds.allPins()) {
+      const key = `${p.name}\u0000${gate}\u0000${pin}`;
+      if (pinNet.has(key)) {
+        if (direction === "sup" && pinNet.get(key) !== baseName(pin)) {
+          d.warnings.push({ line: p.line, msg: `napájecí značka ${p.name} (${baseName(pin)}) je v síti ${pinNet.get(key)} – Fusion síť přejmenuje` });
+        }
+        continue;
+      }
+      if (direction === "pwr" || direction === "sup") {
+        const name = normName(baseName(pin));
+        let net = netByName.get(name);
+        if (!net) {
+          net = { name, conns: [], line: p.line, implicit: true };
+          netByName.set(name, net);
+          nets.push(net);
+        }
+        net.conns.push({ part: p, gate, pin, implicit: true });
+        pinNet.set(key, name);
+        if (direction === "pwr") {
+          d.warnings.push({ line: p.line, msg: `${p.name}.${pin} (napájecí pin) připojen automaticky k síti ${name}` });
+        }
+      }
+    }
+  }
+
+  // diagnostics
+  for (const n of nets) {
+    const padCount = n.conns.reduce((s, c) => s + padsOf(c.part, c.gate, c.pin).length, 0);
+    if (n.conns.length === 1) d.warnings.push({ line: n.line, msg: `síť ${n.name} má jen jeden vývod (${n.conns[0].part.name}.${n.conns[0].pin})` });
+    else if (n.conns.length > 1 && padCount === 0) d.warnings.push({ line: n.line, msg: `síť ${n.name} nemá žádnou plošku na desce` });
+  }
+  for (const p of resolvedParts) {
+    const free = p.ds.allPins().filter(({ gate, pin }) => !pinNet.has(`${p.name}\u0000${gate}\u0000${pin}`) && padsOf(p, gate, pin).length);
+    if (free.length) {
+      const multi = p.ds.gates.length > 1;
+      d.warnings.push({ line: p.line, msg: `${p.name}: nezapojené vývody ${free.map((f) => (multi ? `${f.gate}.${f.pin}` : f.pin)).join(", ")}` });
+    }
+  }
+  if (!d.board.explicit) d.warnings.push({ line: 0, msg: `chybí "board ŠxV" – použita deska ${d.board.w} × ${d.board.h} mm` });
+
+  d.resolved = { parts: resolvedParts, nets: nets.filter((n) => n.conns.length), byName };
+  return d;
+}
+
+function baseName(pin) {
+  const i = pin.indexOf("@");
+  return i > 0 ? pin.slice(0, i) : pin;
+}
+
+function libMatches(lib, want) {
+  if (!want) return true;
+  const w = want.toLowerCase();
+  const fileBase = lib.fileName.replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, "").toLowerCase();
+  return lib.name.toLowerCase() === w || fileBase === w;
+}
+
+function resolvePart(p, libraries, warnings = []) {
+  const libs = libraries.filter((l) => libMatches(l, p.lib));
+  if (p.lib && !libs.length) throw new Error(`knihovna "${p.lib}" není nahraná`);
+  let hits = [];
+  for (const l of libs) if (l.devicesets.has(p.deviceset)) hits.push(l.devicesets.get(p.deviceset));
+  if (!hits.length) {
+    const lc = p.deviceset.toLowerCase();
+    for (const l of libs) for (const ds of l.devicesets.values()) if (ds.name.toLowerCase() === lc) hits.push(ds);
+  }
+  if (!hits.length) throw new Error(`součástka "${p.deviceset}" není v nahraných knihovnách${p.lib ? ` (${p.lib})` : ""} – najdi ji v hledání vlevo`);
+  // identical copies (same library loaded twice, e.g. from .lbr and a .sch) are not ambiguous
+  const libNames = [...new Set(hits.map((h) => h.lib.name))];
+  const ds = hits[0];
+  if (libNames.length > 1) {
+    warnings.push({ line: p.line, msg: `${p.name}: "${p.deviceset}" je v knihovnách ${libNames.join(", ")} – použita ${ds.lib.name} (upřesni lib=…)` });
+  }
+  let device = null;
+  if (p.device !== null) {
+    device = ds.devices.find((x) => x.name === p.device)
+      || ds.devices.find((x) => x.name.toLowerCase() === p.device.toLowerCase())
+      || ds.devices.find((x) => (x.package || "").toLowerCase() === p.device.toLowerCase());
+    if (!device) {
+      throw new Error(`${p.name}: "${ds.name}" nemá variantu "${p.device}" (má: ${ds.devices.map((x) => x.name || '""').join(", ")})`);
+    }
+  } else if (ds.devices.length === 1) {
+    device = ds.devices[0];
+  } else {
+    device = ds.devices.find((x) => x.package) || ds.devices[0];
+    warnings.push({
+      line: p.line,
+      msg: `${p.name}: "${ds.name}" má víc pouzder (${ds.devices.map((x) => x.name || '""').join(", ")}) – použito "${device.name}"; zapiš ${ds.name}:<pouzdro>`,
+    });
+  }
+  let technology = device.technologies[0];
+  if (p.tech !== null) {
+    if (!device.technologies.includes(p.tech)) {
+      throw new Error(`${p.name}: technologie "${p.tech}" neexistuje (má: ${device.technologies.join(", ")})`);
+    }
+    technology = p.tech;
+  }
+  const pkg = device.package ? ds.lib.packages.get(device.package) : null;
+  if (device.package && !pkg) throw new Error(`${p.name}: knihovna neobsahuje pouzdro ${device.package}`);
+  let value = p.value;
+  if (!ds.uservalue) {
+    const full = ds.fullName(device.name, technology);
+    if (value && value !== full) warnings.push({ line: p.line, msg: `${p.name}: "${ds.name}" nemá volitelnou hodnotu – hodnota bude ${full}` });
+    value = full;
+  } else if (!value) {
+    value = ds.fullName(device.name, technology);
+  }
+  for (const g of ds.gates) {
+    if (!ds.lib.symbols.get(g.symbol)) throw new Error(`${p.name}: knihovna neobsahuje značku ${g.symbol}`);
+  }
+  const edge = p.edge || (!p.at && EDGE_PREFIXES.test(p.name.replace(/\d+$/, "")) && pkg && pkg.pads.size <= 6);
+  return { name: p.name, line: p.line, lib: ds.lib, ds, device, technology, value, pkg, at: p.at, edge };
+}
+
+/** Resolve "PART.PIN" / "PART.GATE.PIN" / "PART.PAD" to [{part, gate, pin}]. */
+function resolvePinRef(ref, byName) {
+  const dot = ref.indexOf(".");
+  if (dot <= 0) throw new Error(`"${ref}" – čekám PART.PIN (např. R1.1)`);
+  const partName = ref.slice(0, dot).toUpperCase();
+  const rest = ref.slice(dot + 1);
+  const part = byName.get(partName);
+  if (!part) throw new Error(`${ref}: součástka ${partName} není definovaná (nebo má chybu)`);
+  const pins = part.ds.allPins();
+  // GATE.PIN
+  const d2 = rest.indexOf(".");
+  if (d2 > 0) {
+    const g = rest.slice(0, d2);
+    const pn = rest.slice(d2 + 1);
+    const hit = pins.filter((x) => x.gate === g && x.pin === pn);
+    if (hit.length) return hit.map((h) => ({ part, gate: h.gate, pin: h.pin }));
+  }
+  let hit = pins.filter((x) => x.pin === rest);
+  if (!hit.length) hit = pins.filter((x) => x.pin.toLowerCase() === rest.toLowerCase());
+  if (hit.length > 1) {
+    throw new Error(`${ref}: pin ${rest} je v několika hradlech (${hit.map((h) => h.gate).join(", ")}) – zapiš ${partName}.<hradlo>.${rest}`);
+  }
+  if (!hit.length) hit = pins.filter((x) => baseName(x.pin).toLowerCase() === rest.toLowerCase());
+  if (!hit.length) {
+    // pad number of the footprint
+    const c = part.device.connects.find((x) => x.pads.includes(rest));
+    if (c) hit = [{ gate: c.gate, pin: c.pin }];
+  }
+  if (!hit.length) {
+    const names = pins.map((x) => x.pin);
+    throw new Error(`${ref}: ${partName} (${part.ds.name}) nemá pin "${rest}" – piny: ${names.slice(0, 40).join(", ")}${names.length > 40 ? " …" : ""}`);
+  }
+  return hit.map((h) => ({ part, gate: h.gate, pin: h.pin }));
+}
+
+function padsOf(part, gate, pin) {
+  const c = part.device.connects.find((x) => x.gate === gate && x.pin === pin);
+  return c ? c.pads : [];
+}
+
+/** Next free part name for a prefix (R -> R1, R2, ...). */
+function nextPartName(text, prefix) {
+  const used = new Set();
+  const re = /^\s*part\s+(\S+)/gim;
+  let m;
+  while ((m = re.exec(text))) used.add(m[1].toUpperCase());
+  const p = (prefix || "U").toUpperCase();
+  for (let i = 1; ; i++) if (!used.has(p + i)) return p + i;
+}
+
+return { SCHOOL_RULES, tokenize, parseDesign, resolveDesign, resolvePart, resolvePinRef, padsOf, nextPartName };
+})();
+// ---- src/placer.js
+const __m4 = (() => {
+const { BBox, xform } = __m1;
+// Automatic component placement on the board.
+//  * connectors / terminal blocks go to the board edge (school rule: power & IO at the edge)
+//  * other parts are placed greedily, most-connected first, where their pads are closest to
+//    already placed pads of the same nets (short airwires = easier single-sided routing)
+//  * all positions on a 0.05" grid, parts keep a gap between each other and from the edge.
+
+const STEP = 1.27;
+
+function padWorld(part, padName, place) {
+  const p = part.pkg.pads.get(padName);
+  return xform(p.x, p.y, place.rot, place.x, place.y);
+}
+
+function rotationsFor(part, rules) {
+  const smdBottom = rules.singleSided && part.pkg.isSmd && !part.pkg.isTht;
+  return smdBottom ? ["MR0", "MR90"] : ["R0", "R90"];
+}
+
+/** pads of a part grouped by net: [{pad, net}] */
+function partPadsWithNets(part, nets) {
+  const out = [];
+  for (const n of nets) {
+    for (const c of n.conns) {
+      if (c.part !== part) continue;
+      const con = part.device.connects.find((x) => x.gate === c.gate && x.pin === c.pin);
+      if (con) for (const pad of con.pads) out.push({ pad, net: n.name });
+    }
+  }
+  return out;
+}
+
+/**
+ * @returns {{ placements: Object<string,{x,y,rot}>, warnings: string[] }}
+ */
+function autoPlace(resolved, board, rules, { improve = 3 } = {}) {
+  const parts = resolved.parts.filter((p) => p.pkg);
+  const W = board.w;
+  const H = board.h;
+  const edge = rules.edgeMm ?? 2;
+  const area = new BBox().add(edge, edge).add(W - edge, H - edge);
+  const placements = {};
+  const boxes = new Map(); // part name -> placed box
+  const netPads = new Map(); // net -> Map(part name -> [[x,y]...])
+  const warnings = [];
+  const padsByPart = new Map(parts.map((p) => [p, partPadsWithNets(p, resolved.nets)]));
+  const cx0 = W / 2;
+  const cy0 = H / 2;
+
+  const commit = (part, place, box) => {
+    placements[part.name] = place;
+    boxes.set(part.name, box);
+    for (const { pad, net } of padsByPart.get(part)) {
+      if (!netPads.has(net)) netPads.set(net, new Map());
+      const m = netPads.get(net);
+      if (!m.has(part.name)) m.set(part.name, []);
+      m.get(part.name).push(padWorld(part, pad, place));
+    }
+  };
+  const uncommit = (part) => {
+    delete placements[part.name];
+    boxes.delete(part.name);
+    for (const m of netPads.values()) m.delete(part.name);
+  };
+  const fits = (box, gap) => {
+    if (!box.inside(area)) return false;
+    const b = box.inflate(gap / 2);
+    for (const o of boxes.values()) if (b.overlaps(o.inflate(gap / 2))) return false;
+    return true;
+  };
+  // wiring cost of a part at a position: each pad -> nearest pad of the same net on other parts
+  const padCost = (localPads, x, y) => {
+    let cost = 0;
+    for (const { net, xy } of localPads) {
+      const m = netPads.get(net);
+      const px = xy[0] + x;
+      const py = xy[1] + y;
+      let best = Infinity;
+      if (m) {
+        for (const pts of m.values()) {
+          for (const [ox, oy] of pts) {
+            const d = Math.abs(ox - px) + Math.abs(oy - py);
+            if (d < best) best = d;
+          }
+        }
+      }
+      cost += best === Infinity ? 0.15 * (Math.abs(px - cx0) + Math.abs(py - cy0)) : best;
+    }
+    return cost + 0.02 * (Math.abs(x - cx0) + Math.abs(y - cy0)); // slight pull to the centre
+  };
+  const localPadsOf = (p, rot) =>
+    padsByPart.get(p).map(({ pad, net }) => {
+      const q = p.pkg.pads.get(pad);
+      return { net, xy: xform(q.x, q.y, rot) };
+    });
+  const bestSpot = (p, gap) => {
+    let best = null;
+    for (const rot of rotationsFor(p, rules)) {
+      const lb = p.pkg.bbox.transformed(rot);
+      const localPads = localPadsOf(p, rot);
+      const xMin = snapUp(area.x1 - lb.x1);
+      const xMax = snapDown(area.x2 - lb.x2);
+      const yMin = snapUp(area.y1 - lb.y1);
+      const yMax = snapDown(area.y2 - lb.y2);
+      for (let x = xMin; x <= xMax + 1e-9; x += STEP) {
+        for (let y = yMin; y <= yMax + 1e-9; y += STEP) {
+          const box = lb.transformed("R0", x, y);
+          if (!fits(box, gap)) continue;
+          const cost = padCost(localPads, x, y);
+          if (!best || cost < best.cost - 1e-9) best = { cost, place: { x: round(x), y: round(y), rot }, box };
+        }
+      }
+    }
+    return best;
+  };
+
+  // 1) fixed positions from the description
+  for (const p of parts) {
+    if (!p.at) continue;
+    const place = { x: p.at.x, y: p.at.y, rot: p.at.rot };
+    commit(p, place, p.pkg.bbox.transformed(place.rot, place.x, place.y));
+  }
+
+  // 2) edge parts: long side along the left edge, then the right edge
+  const edgeParts = parts.filter((p) => !p.at && p.edge);
+  let side = 0;
+  for (const p of edgeParts) {
+    let done = false;
+    for (let s = 0; s < 2 && !done; s++) {
+      const left = (side + s) % 2 === 0;
+      const rots = rotationsFor(p, rules)
+        .map((rot) => ({ rot, b: p.pkg.bbox.transformed(rot) }))
+        .sort((a, b) => (a.b.w - a.b.h) - (b.b.w - b.b.h)); // prefer vertical (narrow)
+      for (const { rot, b } of rots) {
+        const x = left ? snapUp(area.x1 - b.x1) : snapDown(area.x2 - b.x2);
+        for (let k = 0; k < 400 && !done; k++) {
+          const y = snap(H / 2) + Math.ceil(k / 2) * STEP * (k % 2 ? 1 : -1); // from the centre outwards
+          const box = b.transformed("R0", x, y);
+          if (fits(box, rules.gapMm)) {
+            commit(p, { x, y, rot }, box);
+            done = true;
+          }
+        }
+        if (done) break;
+      }
+    }
+    side++;
+  }
+
+  // 3) everything else, most connected first
+  const movable = parts.filter((p) => !placements[p.name]);
+  const degree = (p) => padsByPart.get(p).length;
+  movable.sort((a, b) => degree(b) - degree(a) || b.pkg.bbox.w * b.pkg.bbox.h - a.pkg.bbox.w * a.pkg.bbox.h);
+  const parked = new Set();
+  for (const p of movable) {
+    let best = null;
+    for (const gap of [rules.gapMm, Math.min(rules.gapMm, 0.8), 0.3]) {
+      best = bestSpot(p, gap);
+      if (best) {
+        if (gap < rules.gapMm) warnings.push(`${p.name}: málo místa – rozestup zmenšen na ${gap} mm`);
+        break;
+      }
+    }
+    if (!best) {
+      // does not fit: park it right of the board so the user can see it
+      const lb = p.pkg.bbox;
+      const right = [...boxes.values()].reduce((m, b) => Math.max(m, b.x2), W);
+      const place = { x: round(snapUp(right + 5 - lb.x1)), y: round(snap(H / 2)), rot: rotationsFor(p, rules)[0] };
+      warnings.push(`${p.name}: nevešel se na desku ${W} × ${H} mm – je vpravo mimo desku, zvětši desku nebo uber rozestup`);
+      best = { place, box: lb.transformed(place.rot, place.x, place.y) };
+      parked.add(p);
+    }
+    commit(p, best.place, best.box);
+  }
+
+  // 4) improvement passes: lift each part and drop it where its wiring is shortest
+  for (let it = 0; it < improve; it++) {
+    let moved = 0;
+    for (const p of movable) {
+      if (parked.has(p)) continue;
+      const cur = placements[p.name];
+      const curBox = boxes.get(p.name);
+      uncommit(p);
+      const curCost = padCost(localPadsOf(p, cur.rot), cur.x, cur.y);
+      const best = bestSpot(p, rules.gapMm);
+      if (best && best.cost < curCost - 0.5) {
+        commit(p, best.place, best.box);
+        moved++;
+      } else {
+        commit(p, cur, curBox);
+      }
+    }
+    if (!moved) break;
+  }
+  return { placements, warnings };
+}
+
+function snap(v) {
+  return Math.round(v / STEP) * STEP;
+}
+function snapUp(v) {
+  return Math.ceil(v / STEP - 1e-9) * STEP;
+}
+function snapDown(v) {
+  return Math.floor(v / STEP + 1e-9) * STEP;
+}
+function round(v) {
+  return Math.round(v * 10000) / 10000;
+}
+
+/** Airwires (minimum spanning tree per net) for previews: [{net, a:[x,y], b:[x,y]}] */
+function airwires(resolved, placements) {
+  const out = [];
+  for (const n of resolved.nets) {
+    const pts = [];
+    for (const c of n.conns) {
+      const pl = placements[c.part.name];
+      if (!pl || !c.part.pkg) continue;
+      const con = c.part.device.connects.find((x) => x.gate === c.gate && x.pin === c.pin);
+      if (con) for (const pad of con.pads) pts.push(padWorld(c.part, pad, pl));
+    }
+    if (pts.length < 2) continue;
+    const inTree = [0];
+    const rest = new Set(pts.map((_, i) => i).slice(1));
+    while (rest.size) {
+      let best = null;
+      for (const i of inTree) {
+        for (const j of rest) {
+          const d = Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]);
+          if (!best || d < best[0]) best = [d, i, j];
+        }
+      }
+      out.push({ net: n.name, a: pts[best[1]], b: pts[best[2]], len: best[0] });
+      inTree.push(best[2]);
+      rest.delete(best[2]);
+    }
+  }
+  return out;
+}
+
+return { padWorld, autoPlace, airwires };
+})();
+// ---- src/embed.js
+const __m5 = (() => {
+const { cloneNode, el, kid, kids } = __m0;
+// Embedding the user's library parts into generated .sch / .brd files.
+// Library XML is copied verbatim (URNs, 3D packages and attributes included), so Fusion sees the
+// exact same parts as in the user's library.
+
+const EAGLE_VERSION = "9.6.2";
+
+const STD_LAYERS = [
+  [1, "Top", 4], [2, "Route2", 16, false], [3, "Route3", 17, false], [4, "Route4", 18, false],
+  [5, "Route5", 19, false], [6, "Route6", 25, false], [7, "Route7", 26, false], [8, "Route8", 27, false],
+  [9, "Route9", 28, false], [10, "Route10", 29, false], [11, "Route11", 30, false], [12, "Route12", 20, false],
+  [13, "Route13", 21, false], [14, "Route14", 22, false], [15, "Route15", 23, false], [16, "Bottom", 1],
+  [17, "Pads", 2], [18, "Vias", 2], [19, "Unrouted", 6], [20, "Dimension", 24], [21, "tPlace", 7],
+  [22, "bPlace", 7], [23, "tOrigins", 15], [24, "bOrigins", 15], [25, "tNames", 7], [26, "bNames", 7],
+  [27, "tValues", 7], [28, "bValues", 7], [29, "tStop", 7, false], [30, "bStop", 7, false],
+  [31, "tCream", 7, false], [32, "bCream", 7, false], [33, "tFinish", 6, false], [34, "bFinish", 6, false],
+  [35, "tGlue", 7, false], [36, "bGlue", 7, false], [37, "tTest", 7, false], [38, "bTest", 7, false],
+  [39, "tKeepout", 4], [40, "bKeepout", 1], [41, "tRestrict", 4], [42, "bRestrict", 1], [43, "vRestrict", 2],
+  [44, "Drills", 7], [45, "Holes", 7], [46, "Milling", 3], [47, "Measures", 7], [48, "Document", 7],
+  [49, "Reference", 7], [51, "tDocu", 7], [52, "bDocu", 7], [88, "SimResults", 9], [89, "SimProbes", 9],
+  [90, "Modules", 5], [91, "Nets", 2], [92, "Busses", 1], [93, "Pins", 2], [94, "Symbols", 4],
+  [95, "Names", 7], [96, "Values", 7], [97, "Info", 7], [98, "Guide", 6], [99, "SpiceOrder", 5],
+];
+
+/** <layers> with the EAGLE defaults plus any extra layers the source libraries define. */
+function layersNode(libraries) {
+  const map = new Map();
+  for (const [n, name, color, on = true] of STD_LAYERS) {
+    map.set(n, el("layer", { number: n, name, color, fill: 1, visible: on ? "yes" : "no", active: on ? "yes" : "no" }));
+  }
+  for (const lib of libraries) {
+    for (const l of lib.sourceLayers || []) {
+      const n = parseInt(l.attrs.number, 10);
+      if (!map.has(n)) map.set(n, cloneNode(l));
+    }
+  }
+  // any layer referenced by the embedded parts but defined nowhere
+  for (const lib of libraries) {
+    for (const n of usedLayers(lib.node)) {
+      if (!map.has(n)) map.set(n, el("layer", { number: n, name: `Layer${n}`, color: 7, fill: 1, visible: "yes", active: "yes" }));
+    }
+  }
+  return el("layers", {}, [...map.keys()].sort((a, b) => a - b).map((k) => map.get(k)));
+}
+
+function usedLayers(node, out = new Set()) {
+  if (!node || !node.children) return out;
+  if (node.attrs && node.attrs.layer) out.add(parseInt(node.attrs.layer, 10));
+  for (const c of node.children) usedLayers(c, out);
+  return out;
+}
+
+/** Give every used library a unique output name. Returns Map(lib -> name). */
+function libraryNames(parts) {
+  const names = new Map();
+  const taken = new Set();
+  for (const p of parts) {
+    if (names.has(p.lib)) continue;
+    let base = (p.lib.name || "lib").replace(/\s+/g, "_");
+    let n = base;
+    for (let i = 2; taken.has(n.toLowerCase()); i++) n = `${base}_${i}`;
+    taken.add(n.toLowerCase());
+    names.set(p.lib, n);
+  }
+  return names;
+}
+
+/**
+ * Collect what each library must contribute: devicesets (whole), their symbols and the packages /
+ * 3D packages of all their devices. board=true -> only packages actually placed.
+ */
+function collectUsage(parts, board = false) {
+  const usage = new Map(); // lib -> {devicesets:Set, symbols:Set, packages:Set, p3d:Set}
+  for (const p of parts) {
+    let u = usage.get(p.lib);
+    if (!u) {
+      u = { devicesets: new Set(), symbols: new Set(), packages: new Set(), p3d: new Set() };
+      usage.set(p.lib, u);
+    }
+    if (board) {
+      if (p.pkg) {
+        u.packages.add(p.pkg.name);
+        for (const urn of p.device.package3dUrns) if (p.lib.packages3d.has(urn)) u.p3d.add(urn);
+      }
+      continue;
+    }
+    u.devicesets.add(p.ds.name);
+    for (const g of p.ds.gates) u.symbols.add(g.symbol);
+    for (const d of p.ds.devices) {
+      if (d.package) u.packages.add(d.package);
+      for (const urn of d.package3dUrns) if (p.lib.packages3d.has(urn)) u.p3d.add(urn);
+    }
+  }
+  // packages referenced by included 3D packages
+  for (const [lib, u] of usage) {
+    for (const urn of u.p3d) {
+      const p3 = lib.packages3d.get(urn);
+      for (const pi of kids(kid(p3, "packageinstances"), "packageinstance")) {
+        if (lib.packages.has(pi.attrs.name)) u.packages.add(pi.attrs.name);
+      }
+    }
+  }
+  return usage;
+}
+
+/** Build the <libraries> node for a schematic or board. */
+function librariesNode(parts, names, board = false) {
+  const usage = collectUsage(parts, board);
+  const out = [];
+  for (const [lib, u] of usage) {
+    const children = [];
+    const desc = kid(lib.node, "description");
+    if (desc) children.push(cloneNode(desc));
+    const pk = [...lib.packages.values()].filter((p) => u.packages.has(p.name)).map((p) => cloneNode(p.node));
+    if (pk.length) children.push(el("packages", {}, pk));
+    const p3 = [...lib.packages3d.entries()].filter(([urn]) => u.p3d.has(urn)).map(([, n]) => cloneNode(n));
+    if (p3.length) children.push(el("packages3d", {}, p3));
+    if (!board) {
+      const sy = [...lib.symbols.values()].filter((s) => u.symbols.has(s.name)).map((s) => cloneNode(s.node));
+      if (sy.length) children.push(el("symbols", {}, sy));
+      const ds = [...lib.devicesets.values()].filter((d) => u.devicesets.has(d.name)).map((d) => cloneNode(d.node));
+      if (ds.length) children.push(el("devicesets", {}, ds));
+    }
+    out.push(el("library", { name: names.get(lib), urn: lib.urn || undefined }, children));
+  }
+  return el("libraries", {}, out);
+}
+
+/** URN of the part's 3D model (first package3dinstance that the library actually contains). */
+function package3dUrn(part) {
+  return part.device.package3dUrns.find((u) => part.lib.packages3d.has(u)) || undefined;
+}
+
+function netClass(rules) {
+  const w = round((rules.widthMil || 40) * 0.0254);
+  const c = round((rules.clearanceMil || 40) * 0.0254);
+  return el("classes", {}, [
+    el("class", { number: 0, name: "default", width: w, drill: 0 }, [el("clearance", { class: 0, value: c })]),
+  ]);
+}
+
+function round(v) {
+  return Math.round(v * 10000) / 10000;
+}
+
+function xmlHeader() {
+  return '<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE eagle SYSTEM "eagle.dtd">\n';
+}
+
+return { EAGLE_VERSION, layersNode, libraryNames, collectUsage, librariesNode, package3dUrn, netClass, xmlHeader };
+})();
+// ---- src/schematic.js
+const __m6 = (() => {
+const { el, serializePretty } = __m0;
+const { BBox, GRID, fmt, snap, xform } = __m1;
+const { EAGLE_VERSION, layersNode, libraryNames, librariesNode, netClass, package3dUrn, xmlHeader } = __m5;
+// Schematic (.sch) generator: places every gate on one sheet and connects pins with short net
+// stubs + net labels (exact connectivity, no hand-drawn wiring needed). Fusion then shows the
+// labels; the user may tidy the drawing, the connections stay correct.
+
+
+
+const STUB = 2 * GRID;
+const LABEL_SIZE = 1.778;
+const ROW_WIDTH = 260;
+const SPACING = 2 * GRID;
+
+function labelWidth(name, size = LABEL_SIZE) {
+  return name.length * size * 0.9 + 0.6;
+}
+
+/** Which gates get placed: all, except "request" gates (e.g. power gate) without connections. */
+function placedGates(part, connected) {
+  return part.ds.gates.filter((g) => g.addlevel !== "request" || connected.has(`${part.name}\u0000${g.name}`));
+}
+
+/**
+ * Compute instance positions and net stubs.
+ * Returns { instances: [{part, gate, symbol, x, y, rot, box}], stubs: [{net, part, gate, pin, x1,y1,x2,y2, label}] }
+ */
+function layoutSchematic(resolved) {
+  const pinNet = new Map();
+  const connectedGates = new Set();
+  for (const n of resolved.nets) {
+    for (const c of n.conns) {
+      pinNet.set(`${c.part.name}\u0000${c.gate}\u0000${c.pin}`, n.name);
+      connectedGates.add(`${c.part.name}\u0000${c.gate}`);
+    }
+  }
+  // gate boxes (local coordinates, R0) including stubs and labels
+  const items = [];
+  for (const part of resolved.parts) {
+    for (const g of placedGates(part, connectedGates)) {
+      const sym = part.lib.symbols.get(g.symbol);
+      const box = new BBox().addBox(sym.bbox);
+      const stubs = [];
+      for (const pin of sym.pins.values()) {
+        const net = pinNet.get(`${part.name}\u0000${g.name}\u0000${pin.name}`);
+        if (!net) continue;
+        const [ux, uy] = sym.outward(pin.name);
+        const x2 = pin.x + ux * STUB;
+        const y2 = pin.y + uy * STUB;
+        const w = labelWidth(net);
+        let label;
+        if (ux > 0) label = { x: x2 + 0.5, y: y2 + 0.4, rot: "R0", box: [x2, y2, x2 + 0.5 + w, y2 + 0.4 + LABEL_SIZE] };
+        else if (ux < 0) label = { x: x2 - 0.5 - w, y: y2 + 0.4, rot: "R0", box: [x2 - 0.5 - w, y2, x2, y2 + 0.4 + LABEL_SIZE] };
+        else if (uy > 0) label = { x: x2 - 0.4, y: y2 + 0.5, rot: "R90", box: [x2 - 0.4 - LABEL_SIZE, y2, x2, y2 + 0.5 + w] };
+        else label = { x: x2 - 0.4, y: y2 - 0.5 - w, rot: "R90", box: [x2 - 0.4 - LABEL_SIZE, y2 - 0.5 - w, x2, y2] };
+        box.add(label.box[0], label.box[1]).add(label.box[2], label.box[3]);
+        stubs.push({ net, pin: pin.name, x1: pin.x, y1: pin.y, x2, y2, label });
+      }
+      // room for >NAME / >VALUE texts above the symbol
+      box.add(box.x1, box.y2 + 2 * GRID);
+      items.push({ part, gate: g.name, symbol: sym, box, stubs });
+    }
+  }
+  // shelf packing, rows top -> bottom, positions on the 0.1" grid
+  const instances = [];
+  const allStubs = [];
+  let cx = 0;
+  let rowTop = 0;
+  let rowH = 0;
+  for (const it of items) {
+    const w = it.box.w;
+    if (cx > 0 && cx + w > ROW_WIDTH) {
+      rowTop -= rowH + SPACING;
+      cx = 0;
+      rowH = 0;
+    }
+    const x = snap(cx - it.box.x1 + GRID / 2, GRID);
+    const y = snap(rowTop - it.box.y2 - GRID / 2, GRID);
+    const placedBox = it.box.transformed("R0", x, y);
+    instances.push({ part: it.part, gate: it.gate, symbol: it.symbol, x, y, rot: "R0", box: placedBox });
+    for (const s of it.stubs) {
+      const [x1, y1] = xform(s.x1, s.y1, "R0", x, y);
+      const [x2, y2] = xform(s.x2, s.y2, "R0", x, y);
+      allStubs.push({ net: s.net, part: it.part.name, gate: it.gate, pin: s.pin, x1, y1, x2, y2,
+        label: { x: s.label.x + x, y: s.label.y + y, rot: s.label.rot } });
+    }
+    cx = placedBox.x2 - 0 + SPACING;
+    rowH = Math.max(rowH, rowTop - placedBox.y1);
+  }
+  return { instances, stubs: allStubs };
+}
+
+/** Build the .sch XML text. */
+function writeSchematic(design, layout = layoutSchematic(design.resolved)) {
+  const { parts, nets } = design.resolved;
+  const names = libraryNames(parts);
+  const partEls = parts.map((p) =>
+    el("part", {
+      name: p.name,
+      library: names.get(p.lib),
+      library_urn: p.lib.urn || undefined,
+      deviceset: p.ds.name,
+      device: p.device.name,
+      package3d_urn: p.pkg ? package3dUrn(p) : undefined,
+      technology: p.technology || undefined,
+      value: p.ds.uservalue ? p.value : undefined,
+    }),
+  );
+  // EAGLE keeps device="" as an explicit attribute
+  for (const pe of partEls) if (!("device" in pe.attrs)) pe.attrs.device = "";
+  const instEls = layout.instances.map((i) => el("instance", { part: i.part.name, gate: i.gate, x: fmt(i.x), y: fmt(i.y) }));
+  const byNet = new Map();
+  for (const s of layout.stubs) {
+    if (!byNet.has(s.net)) byNet.set(s.net, []);
+    byNet.get(s.net).push(s);
+  }
+  const netEls = nets.map((n) =>
+    el("net", { name: n.name, class: 0 }, (byNet.get(n.name) || []).map((s) =>
+      el("segment", {}, [
+        el("pinref", { part: s.part, gate: s.gate, pin: s.pin }),
+        el("wire", { x1: fmt(s.x1), y1: fmt(s.y1), x2: fmt(s.x2), y2: fmt(s.y2), width: 0.1524, layer: 91 }),
+        el("label", { x: fmt(s.label.x), y: fmt(s.label.y), size: LABEL_SIZE, layer: 95, rot: s.label.rot === "R0" ? undefined : s.label.rot }),
+      ]),
+    )),
+  );
+  const plain = [];
+  if (design.title) {
+    const top = layout.instances.reduce((m, i) => Math.max(m, i.box.y2), 0);
+    plain.push(el("text", { x: 0, y: fmt(snap(top + 2 * GRID)), size: 3.81, layer: 97 }, [{ text: design.title }]));
+  }
+  const doc = el("eagle", { version: EAGLE_VERSION }, [
+    el("drawing", {}, [
+      el("settings", {}, [el("setting", { alwaysvectorfont: "no" }), el("setting", { verticaltext: "up" })]),
+      el("grid", { distance: 0.1, unitdist: "inch", unit: "inch", style: "lines", multiple: 1, display: "no", altdistance: 0.01, altunitdist: "inch", altunit: "inch" }),
+      layersNode([...names.keys()]),
+      el("schematic", { xreflabel: "%F%N/%S.%C%R", xrefpart: "/%S.%C%R" }, [
+        librariesNode(parts, names, false),
+        el("attributes"),
+        el("variantdefs"),
+        netClass(design.rules),
+        el("parts", {}, partEls),
+        el("sheets", {}, [
+          el("sheet", {}, [el("plain", {}, plain), el("instances", {}, instEls), el("busses"), el("nets", {}, netEls)]),
+        ]),
+      ]),
+    ]),
+  ]);
+  return xmlHeader() + serializePretty(doc) + "\n";
+}
+
+return { labelWidth, layoutSchematic, writeSchematic };
+})();
+// ---- src/board.js
+const __m7 = (() => {
+const { el, serializePretty } = __m0;
+const { fmt } = __m1;
+const { EAGLE_VERSION, layersNode, libraryNames, librariesNode, netClass, package3dUrn, xmlHeader } = __m5;
+// Board (.brd) generator: outline, school design rules, autorouter setup (single-sided:
+// Top = N/A, Bottom = any), placed elements and unrouted signals (airwires).
+// The .brd is consistent with the generated .sch (same parts, packages, nets), so Fusion links them.
+
+
+
+function designRules(rules) {
+  const w = `${round(rules.widthMil)}mil`;
+  const c = `${round(rules.clearanceMil)}mil`;
+  const params = {
+    layerSetup: "(1*16)",
+    mtCopper: Array(16).fill("0.035mm").join(" "),
+    mtIsolate: Array(15).fill("1.5mm").join(" "),
+    mdWireWire: c,
+    mdWirePad: c,
+    mdWireVia: c,
+    mdPadPad: "10mil", // pads inside one footprint are often closer than 40 mil
+    mdPadVia: "10mil",
+    mdViaVia: "10mil",
+    mdSmdPad: "10mil",
+    mdSmdVia: "10mil",
+    mdSmdSmd: "6mil",
+    mdCopperDimension: c,
+    mdDrill: "10mil",
+    msWidth: w,
+    msDrill: `${round(rules.drillMinMil)}mil`,
+    rvPadTop: "0.25",
+    rvPadBottom: "0.25",
+    rlMinPadTop: "10mil",
+    rlMinPadBottom: "10mil",
+    rlMinViaOuter: "10mil",
+  };
+  const desc = rules.singleSided
+    ? `Jednostranná DPS (Bottom), propojky na Top. Spoje ${round(rules.widthMil)} mil, izolační mezera ${round(rules.clearanceMil)} mil.`
+    : `Spoje ${round(rules.widthMil)} mil, izolační mezera ${round(rules.clearanceMil)} mil.`;
+  return el("designrules", { name: rules.singleSided ? "skola-1vrstva" : "skola" }, [
+    el("description", { language: "en" }, [{ text: desc }]),
+    ...Object.entries(params).map(([name, value]) => el("param", { name, value })),
+  ]);
+}
+
+function autorouter(rules) {
+  const p = (name, value) => el("param", { name, value });
+  return el("autorouter", {}, [
+    el("pass", { name: "Default" }, [
+      p("RoutingGrid", "25mil"),
+      p("tpViaShape", "round"),
+      p("PrefDir.1", rules.singleSided ? "0" : "|"),
+      p("PrefDir.16", rules.singleSided ? "*" : "-"),
+      p("cfVia", rules.singleSided ? "99" : "8"),
+      p("cfNonPref", "5"),
+      p("cfChangeDir", "2"),
+      p("cfOrthStep", "2"),
+      p("cfDiagStep", "3"),
+      p("cfExtdStep", "0"),
+      p("cfBonusStep", "1"),
+      p("cfMalusStep", "1"),
+      p("cfPadImpact", "4"),
+      p("cfSmdImpact", "4"),
+      p("cfBusImpact", "0"),
+      p("cfHugging", "3"),
+      p("cfAvoid", "4"),
+      p("cfPolygon", "10"),
+      p("cfBase.1", "0"),
+      p("cfBase.16", "0"),
+      p("mnVias", rules.singleSided ? "0" : "20"),
+      p("mnSegments", "9999"),
+      p("mnExtdSteps", "9999"),
+      p("mnRipupLevel", "10"),
+      p("mnRipupSteps", "100"),
+      p("mnRipupTotal", "100"),
+    ]),
+  ]);
+}
+
+/** Build the .brd XML text. placements: {PART: {x, y, rot}} */
+function writeBoard(design, placements, texts = []) {
+  const { parts, nets } = design.resolved;
+  const boardParts = parts.filter((p) => p.pkg);
+  const names = libraryNames(parts); // same names as the schematic
+  const { w, h } = design.board;
+  const outline = [[0, 0, w, 0], [w, 0, w, h], [w, h, 0, h], [0, h, 0, 0]].map(([x1, y1, x2, y2]) =>
+    el("wire", { x1: fmt(x1), y1: fmt(y1), x2: fmt(x2), y2: fmt(y2), width: 0, layer: 20 }));
+  for (const t of texts) {
+    outline.push(el("text", { x: fmt(t.x), y: fmt(t.y), size: t.size || 1.778, layer: t.layer || 21, rot: t.rot || undefined }, [{ text: t.text }]));
+  }
+  const elements = boardParts.map((p) => {
+    const pl = placements[p.name] || { x: 0, y: 0, rot: "R0" };
+    const e = el("element", {
+      name: p.name,
+      library: names.get(p.lib),
+      library_urn: p.lib.urn || undefined,
+      package: p.pkg.name,
+      package3d_urn: package3dUrn(p),
+      value: p.value,
+      x: fmt(pl.x),
+      y: fmt(pl.y),
+      rot: pl.rot && pl.rot !== "R0" ? pl.rot : undefined,
+    });
+    if (!("value" in e.attrs)) e.attrs.value = "";
+    return e;
+  });
+  const signals = [];
+  for (const n of nets) {
+    const refs = [];
+    const seen = new Set();
+    for (const c of n.conns) {
+      if (!c.part.pkg) continue;
+      const con = c.part.device.connects.find((x) => x.gate === c.gate && x.pin === c.pin);
+      if (!con) continue;
+      for (const pad of con.pads) {
+        const k = `${c.part.name}\u0000${pad}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        refs.push(el("contactref", { element: c.part.name, pad }));
+      }
+    }
+    if (refs.length) signals.push(el("signal", { name: n.name, class: 0 }, refs));
+  }
+  // board libraries: only the packages used (EAGLE convention)
+  const boardLibs = librariesNode(boardParts, names, true);
+  const doc = el("eagle", { version: EAGLE_VERSION }, [
+    el("drawing", {}, [
+      el("settings", {}, [el("setting", { alwaysvectorfont: "no" }), el("setting", { verticaltext: "up" })]),
+      el("grid", { distance: 0.05, unitdist: "inch", unit: "mm", style: "lines", multiple: 1, display: "yes", altdistance: 0.025, altunitdist: "inch", altunit: "mm" }),
+      layersNode([...names.keys()]),
+      el("board", {}, [
+        el("plain", {}, outline),
+        boardLibs,
+        el("attributes"),
+        el("variantdefs"),
+        netClass(design.rules),
+        designRules(design.rules),
+        autorouter(design.rules),
+        el("elements", {}, elements),
+        el("signals", {}, signals),
+      ]),
+    ]),
+  ]);
+  return xmlHeader() + serializePretty(doc) + "\n";
+}
+
+function round(v) {
+  return Math.round(v * 100) / 100;
+}
+
+return { designRules, writeBoard };
+})();
+// ---- src/bom.js
+const __m8 = (() => {
+
+// Bill of materials (rozpiska součástek). CSV uses ";" and a UTF-8 BOM so Czech Excel opens it.
+
+function buildBom(resolved) {
+  const groups = new Map();
+  for (const p of resolved.parts) {
+    const pkg = p.pkg ? p.pkg.name : "";
+    const key = [p.value, p.ds.name, p.device.name, pkg, p.lib.name].join("\u0000");
+    if (!groups.has(key)) {
+      groups.set(key, {
+        refs: [],
+        value: p.value,
+        deviceset: p.ds.name,
+        device: p.device.name,
+        package: pkg,
+        library: p.lib.name,
+        description: p.ds.description,
+      });
+    }
+    groups.get(key).refs.push(p.name);
+  }
+  const rows = [...groups.values()];
+  for (const r of rows) r.refs.sort(naturalCompare);
+  rows.sort((a, b) => naturalCompare(a.refs[0], b.refs[0]));
+  return rows.map((r, i) => ({ ...r, item: i + 1, qty: r.refs.length }));
+}
+
+function bomCsv(rows) {
+  const esc = (v) => {
+    const s = String(v ?? "");
+    return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const head = ["Pol.", "Označení", "Počet", "Hodnota", "Součástka", "Pouzdro", "Knihovna", "Popis"];
+  const lines = [head.join(";")];
+  for (const r of rows) {
+    lines.push([r.item, r.refs.join(", "), r.qty, r.value, r.deviceset + (r.device ? ":" + r.device : ""), r.package, r.library, r.description.slice(0, 120)].map(esc).join(";"));
+  }
+  return "﻿" + lines.join("\r\n") + "\r\n";
+}
+
+function naturalCompare(a, b) {
+  return String(a).localeCompare(String(b), "cs", { numeric: true, sensitivity: "base" });
+}
+
+return { buildBom, bomCsv, naturalCompare };
+})();
+// ---- src/verify.js
+const __m9 = (() => {
+const { parseXml, kid, kids, path } = __m0;
+// Independent consistency check of a generated .sch/.brd pair (what Fusion's forward/back
+// annotation compares): same parts/elements, packages, values and the same pads in every net.
+// Works on the XML text only, so it also catches bugs in the writers.
+
+function checkConsistency(schText, brdText) {
+  const problems = [];
+  const sch = path(parseXml(schText), "drawing/schematic");
+  const brd = path(parseXml(brdText), "drawing/board");
+  if (!sch || !brd) return ["chybí <schematic> nebo <board>"];
+
+  // library lookup in the schematic: lib -> deviceset -> device -> {package, connects}
+  const libs = new Map();
+  for (const l of kids(kid(sch, "libraries"), "library")) {
+    const ds = new Map();
+    for (const d of kids(kid(l, "devicesets"), "deviceset")) {
+      const devs = new Map();
+      for (const dv of kids(kid(d, "devices"), "device")) {
+        const con = new Map();
+        for (const c of kids(kid(dv, "connects"), "connect")) con.set(`${c.attrs.gate}\u0000${c.attrs.pin}`, c.attrs.pad.split(/\s+/));
+        devs.set(dv.attrs.name || "", { package: dv.attrs.package || null, con });
+      }
+      ds.set(d.attrs.name, { devs, uservalue: d.attrs.uservalue === "yes" });
+    }
+    libs.set(l.attrs.name, ds);
+  }
+  const brdPkgs = new Set();
+  for (const l of kids(kid(brd, "libraries"), "library")) {
+    for (const p of kids(kid(l, "packages"), "package")) brdPkgs.add(`${l.attrs.name}\u0000${p.attrs.name}`);
+  }
+
+  const parts = new Map();
+  for (const p of kids(kid(sch, "parts"), "part")) {
+    const ds = libs.get(p.attrs.library)?.get(p.attrs.deviceset);
+    const dev = ds?.devs.get(p.attrs.device || "");
+    if (!dev) {
+      problems.push(`součástka ${p.attrs.name}: ${p.attrs.library}/${p.attrs.deviceset}/${p.attrs.device} není v knihovně schématu`);
+      continue;
+    }
+    parts.set(p.attrs.name, { attrs: p.attrs, dev });
+  }
+  const elements = new Map(kids(kid(brd, "elements"), "element").map((e) => [e.attrs.name, e.attrs]));
+  for (const [name, p] of parts) {
+    if (!p.dev.package) {
+      if (elements.has(name)) problems.push(`${name} nemá pouzdro, ale je na desce`);
+      continue;
+    }
+    const e = elements.get(name);
+    if (!e) {
+      problems.push(`${name} chybí na desce`);
+      continue;
+    }
+    if (e.package !== p.dev.package) problems.push(`${name}: pouzdro ${e.package} ≠ ${p.dev.package}`);
+    if (e.library !== p.attrs.library) problems.push(`${name}: knihovna ${e.library} ≠ ${p.attrs.library}`);
+    if ((e.library_urn || "") !== (p.attrs.library_urn || "")) problems.push(`${name}: library_urn se liší`);
+    if (p.attrs.value !== undefined && e.value !== p.attrs.value) problems.push(`${name}: hodnota ${e.value} ≠ ${p.attrs.value}`);
+    if (!brdPkgs.has(`${e.library}\u0000${e.package}`)) problems.push(`${name}: pouzdro ${e.package} chybí v knihovně desky`);
+  }
+  for (const name of elements.keys()) if (!parts.has(name)) problems.push(`${name} je na desce, ale ne ve schématu`);
+
+  // nets -> pad sets
+  const schNets = new Map();
+  for (const sheet of kids(kid(sch, "sheets"), "sheet")) {
+    for (const n of kids(kid(sheet, "nets"), "net")) {
+      const set = schNets.get(n.attrs.name) || new Set();
+      for (const seg of kids(n, "segment")) {
+        for (const pr of kids(seg, "pinref")) {
+          const p = parts.get(pr.attrs.part);
+          if (!p) {
+            problems.push(`síť ${n.attrs.name}: neznámá součástka ${pr.attrs.part}`);
+            continue;
+          }
+          const pads = p.dev.con.get(`${pr.attrs.gate}\u0000${pr.attrs.pin}`);
+          if (!pads && p.dev.package) problems.push(`síť ${n.attrs.name}: ${pr.attrs.part}.${pr.attrs.pin} nemá plošku`);
+          for (const pad of pads || []) set.add(`${pr.attrs.part}.${pad}`);
+        }
+      }
+      schNets.set(n.attrs.name, set);
+    }
+  }
+  const brdNets = new Map();
+  for (const s of kids(kid(brd, "signals"), "signal")) {
+    brdNets.set(s.attrs.name, new Set(kids(s, "contactref").map((c) => `${c.attrs.element}.${c.attrs.pad}`)));
+  }
+  for (const [name, set] of schNets) {
+    if (!set.size) continue;
+    const b = brdNets.get(name);
+    if (!b) {
+      problems.push(`síť ${name} chybí na desce`);
+      continue;
+    }
+    for (const x of set) if (!b.has(x)) problems.push(`síť ${name}: ${x} chybí na desce`);
+    for (const x of b) if (!set.has(x)) problems.push(`síť ${name}: ${x} je navíc na desce`);
+  }
+  for (const name of brdNets.keys()) if (!schNets.has(name)) problems.push(`signál ${name} není ve schématu`);
+  return problems;
+}
+
+return { checkConsistency };
+})();
+// ---- src/generate.js
+const __m10 = (() => {
+const { parseDesign, resolveDesign } = __m3;
+const { autoPlace, airwires } = __m4;
+const { layoutSchematic, writeSchematic } = __m6;
+const { writeBoard } = __m7;
+const { buildBom, bomCsv } = __m8;
+const { checkConsistency } = __m9;
+// Whole pipeline: text description + libraries -> .sch, .brd, BOM, previews.
+
+
+
+
+
+
+function fileBaseName(title) {
+  const s = String(title || "navrh")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^A-Za-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .toLowerCase();
+  return s.slice(0, 40) || "navrh";
+}
+
+/**
+ * @returns {{ design, ok, errors, warnings, sch?, brd?, bom?, bomCsv?, layout?, placements?, airwires?, name }}
+ */
+function generate(text, libraries) {
+  const design = resolveDesign(parseDesign(text), libraries);
+  const name = fileBaseName(design.title);
+  const res = { design, name, errors: design.errors, warnings: design.warnings, ok: false };
+  if (design.errors.length || !design.resolved.parts.length) {
+    if (!design.errors.length) design.errors.push({ line: 0, msg: "popis neobsahuje žádnou součástku (part …)" });
+    return res;
+  }
+  const { placements, warnings } = autoPlace(design.resolved, design.board, design.rules);
+  for (const w of warnings) design.warnings.push({ line: 0, msg: w });
+  const layout = layoutSchematic(design.resolved);
+  res.layout = layout;
+  res.placements = placements;
+  res.airwires = airwires(design.resolved, placements);
+  res.sch = writeSchematic(design, layout);
+  res.brd = writeBoard(design, placements);
+  for (const p of checkConsistency(res.sch, res.brd)) {
+    design.errors.push({ line: 0, msg: `vnitřní kontrola schéma ↔ deska: ${p}` });
+  }
+  res.bom = buildBom(design.resolved);
+  res.bomCsv = bomCsv(res.bom);
+  res.ok = design.errors.length === 0;
+  return res;
+}
+
+return { fileBaseName, generate };
+})();
+// ---- src/preview.js
+const __m11 = (() => {
+const { kids } = __m0;
+const { BBox, arcPoints, parseRot, xform } = __m1;
+const { padWorld } = __m4;
+// SVG previews of the generated board (placement + airwires) and schematic.
+
+
+
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const n = (v) => (Math.round(v * 1000) / 1000).toString();
+
+function num(v, d = 0) {
+  const x = parseFloat(v);
+  return Number.isFinite(x) ? x : d;
+}
+
+/** Draw the graphic primitives of a package/symbol node, transformed. Returns SVG elements. */
+function drawPrimitives(node, T, layerStyle) {
+  let s = "";
+  for (const c of kids(node)) {
+    const a = c.attrs;
+    const st = layerStyle(num(a.layer, -1), c.name);
+    if (!st) continue;
+    if (c.name === "wire") {
+      const pts = arcPoints(num(a.x1), num(a.y1), num(a.x2), num(a.y2), a.curve, 8).map(([x, y]) => T(x, y));
+      s += `<polyline points="${pts.map(([x, y]) => `${n(x)},${n(y)}`).join(" ")}" fill="none" stroke="${st}" stroke-width="${n(Math.max(num(a.width), 0.12))}" stroke-linecap="round"/>`;
+    } else if (c.name === "circle") {
+      const [x, y] = T(num(a.x), num(a.y));
+      const w = num(a.width);
+      s += w === 0
+        ? `<circle cx="${n(x)}" cy="${n(y)}" r="${n(num(a.radius))}" fill="${st}"/>`
+        : `<circle cx="${n(x)}" cy="${n(y)}" r="${n(num(a.radius))}" fill="none" stroke="${st}" stroke-width="${n(w)}"/>`;
+    } else if (c.name === "rectangle") {
+      const cx = (num(a.x1) + num(a.x2)) / 2;
+      const cy = (num(a.y1) + num(a.y2)) / 2;
+      const pts = [[a.x1, a.y1], [a.x2, a.y1], [a.x2, a.y2], [a.x1, a.y2]].map(([x, y]) => {
+        const [rx, ry] = xform(num(x) - cx, num(y) - cy, a.rot || "R0", cx, cy);
+        return T(rx, ry);
+      });
+      s += `<polygon points="${pts.map(([x, y]) => `${n(x)},${n(y)}`).join(" ")}" fill="${st}"/>`;
+    } else if (c.name === "polygon") {
+      const pts = kids(c, "vertex").map((v) => T(num(v.attrs.x), num(v.attrs.y)));
+      s += `<polygon points="${pts.map(([x, y]) => `${n(x)},${n(y)}`).join(" ")}" fill="${st}" fill-opacity="0.8"/>`;
+    }
+  }
+  return s;
+}
+
+// ----------------------------------------------------------------------------- board
+function boardSvg(result, opts = {}) {
+  const { design, placements, airwires } = result;
+  const { w, h } = design.board;
+  const parts = design.resolved.parts.filter((p) => p.pkg && placements[p.name]);
+  const box = new BBox().add(0, 0).add(w, h);
+  for (const p of parts) {
+    const pl = placements[p.name];
+    box.addBox(p.pkg.bbox.transformed(pl.rot, pl.x, pl.y));
+  }
+  const m = 3;
+  const vb = [box.x1 - m, -(box.y2 + m), box.w + 2 * m, box.h + 2 * m];
+  const Y = (y) => -y;
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.map(n).join(" ")}" class="board-svg" font-family="sans-serif">`;
+  s += `<rect x="${n(vb[0])}" y="${n(vb[1])}" width="${n(vb[2])}" height="${n(vb[3])}" fill="#f4f1ea"/>`;
+  s += `<rect x="0" y="${n(-h)}" width="${n(w)}" height="${n(h)}" fill="#e8f0e0" stroke="#333" stroke-width="0.3"/>`;
+  // grid every 10 mm
+  for (let x = 10; x < w; x += 10) s += `<line x1="${x}" y1="0" x2="${x}" y2="${n(-h)}" stroke="#cdd9c3" stroke-width="0.1"/>`;
+  for (let y = 10; y < h; y += 10) s += `<line x1="0" y1="${-y}" x2="${n(w)}" y2="${-y}" stroke="#cdd9c3" stroke-width="0.1"/>`;
+  for (const p of parts) {
+    const pl = placements[p.name];
+    const r = parseRot(pl.rot);
+    const T = (x, y) => {
+      const [tx, ty] = xform(x, y, r, pl.x, pl.y);
+      return [tx, Y(ty)];
+    };
+    const silk = r.mirror ? "#7a6aa8" : "#444";
+    s += `<g data-part="${esc(p.name)}">`;
+    s += drawPrimitives(p.pkg.node, T, (layer) => (layer === 21 || layer === 22 ? silk : layer === 51 || layer === 52 ? "#9a9a9a" : null));
+    for (const [name, pad] of p.pkg.pads) {
+      const [x, y] = padWorld(p, name, pl);
+      const swap = r.angle === 90 || r.angle === 270;
+      const pw = swap ? pad.h : pad.w;
+      const ph = swap ? pad.w : pad.h;
+      const col = pad.kind === "smd" ? (r.mirror ? "#3b6fd1" : "#c8553d") : "#b87333";
+      if (pad.kind === "pad" && pad.shape === "round" && Math.abs(pw - ph) < 1e-6) {
+        s += `<circle cx="${n(x)}" cy="${n(Y(y))}" r="${n(pw / 2)}" fill="${col}"/>`;
+      } else {
+        const rx = pad.kind === "pad" && pad.shape !== "square" ? Math.min(pw, ph) / 2 : 0;
+        s += `<rect x="${n(x - pw / 2)}" y="${n(Y(y) - ph / 2)}" width="${n(pw)}" height="${n(ph)}" rx="${n(rx)}" fill="${col}"/>`;
+      }
+      if (pad.drill) s += `<circle cx="${n(x)}" cy="${n(Y(y))}" r="${n(pad.drill / 2)}" fill="#fff"/>`;
+    }
+    const bb = p.pkg.bbox.transformed(pl.rot, pl.x, pl.y);
+    const fs = Math.max(0.9, Math.min(1.6, Math.min(bb.w, bb.h) * 0.45));
+    s += `<text x="${n(bb.cx)}" y="${n(Y(bb.cy) + fs * 0.35)}" font-size="${n(fs)}" text-anchor="middle" fill="#123" font-weight="bold" paint-order="stroke" stroke="#ffffffcc" stroke-width="0.25">${esc(p.name)}</text>`;
+    s += `</g>`;
+  }
+  if (opts.airwires !== false) {
+    for (const a of airwires) {
+      s += `<line x1="${n(a.a[0])}" y1="${n(Y(a.a[1]))}" x2="${n(a.b[0])}" y2="${n(Y(a.b[1]))}" stroke="#d4a017" stroke-width="0.15" data-net="${esc(a.net)}"/>`;
+    }
+  }
+  s += `<text x="0" y="${n(-h - 1)}" font-size="2" fill="#333">${esc(`${w} × ${h} mm`)}</text>`;
+  return s + "</svg>";
+}
+
+// ----------------------------------------------------------------------------- schematic
+function schematicSvg(result) {
+  const { layout } = result;
+  const box = new BBox();
+  for (const i of layout.instances) box.addBox(i.box);
+  if (box.empty) box.add(0, 0, 10);
+  const m = 5;
+  const vb = [box.x1 - m, -(box.y2 + m), box.w + 2 * m, box.h + 2 * m];
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.map(n).join(" ")}" class="sch-svg" font-family="sans-serif">`;
+  s += `<rect x="${n(vb[0])}" y="${n(vb[1])}" width="${n(vb[2])}" height="${n(vb[3])}" fill="#fffdf7"/>`;
+  for (const inst of layout.instances) {
+    const T = (x, y) => {
+      const [tx, ty] = xform(x, y, inst.rot, inst.x, inst.y);
+      return [tx, -ty];
+    };
+    s += `<g data-part="${esc(inst.part.name)}">`;
+    s += drawPrimitives(inst.symbol.node, T, (layer) => (layer === 94 ? "#8b1a1a" : layer === 93 || layer === 95 || layer === 96 ? null : "#8b1a1a"));
+    for (const pin of inst.symbol.pins.values()) {
+      const [x1, y1] = T(pin.x, pin.y);
+      const [ex, ey] = xform(pin.length, 0, pin.rot, pin.x, pin.y);
+      const [x2, y2] = T(ex, ey);
+      s += `<line x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}" stroke="#8b1a1a" stroke-width="0.15"/>`;
+    }
+    // >NAME / >VALUE texts from the symbol
+    for (const t of kids(inst.symbol.node, "text")) {
+      const raw = t.children.map((c) => c.text || "").join("");
+      let str = raw;
+      if (/^>NAME$/i.test(raw)) str = inst.part.ds.gates.length > 1 ? inst.part.name + inst.gate : inst.part.name;
+      else if (/^>VALUE$/i.test(raw)) str = inst.part.value;
+      else if (raw.startsWith(">")) continue;
+      const [x, y] = T(num(t.attrs.x), num(t.attrs.y));
+      const size = num(t.attrs.size, 1.778);
+      const rot = parseRot(t.attrs.rot).angle;
+      const tr = rot === 90 || rot === 270 ? ` transform="rotate(-90 ${n(x)} ${n(y)})"` : "";
+      s += `<text x="${n(x)}" y="${n(y)}" font-size="${n(size)}" fill="#333"${tr}>${esc(str)}</text>`;
+    }
+    s += `</g>`;
+  }
+  for (const st of layout.stubs) {
+    s += `<line x1="${n(st.x1)}" y1="${n(-st.y1)}" x2="${n(st.x2)}" y2="${n(-st.y2)}" stroke="#1a7f37" stroke-width="0.25"/>`;
+    const rot = st.label.rot === "R90" ? ` transform="rotate(-90 ${n(st.label.x)} ${n(-st.label.y)})"` : "";
+    s += `<text x="${n(st.label.x)}" y="${n(-st.label.y)}" font-size="1.778" fill="#1a5fb4"${rot}>${esc(st.net)}</text>`;
+  }
+  return s + "</svg>";
+}
+
+return { boardSvg, schematicSvg };
+})();
+// ---- src/zip.js
+const __m12 = (() => {
+
+// Minimal ZIP writer (stored, no compression) – enough to bundle .sch + .brd + BOM.
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/** files: [{name, data: string|Uint8Array}] -> Uint8Array */
+function makeZip(files, date = new Date()) {
+  const enc = new TextEncoder();
+  const dosTime = (date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2);
+  const dosDate = ((date.getFullYear() - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate();
+  const chunks = [];
+  const central = [];
+  let offset = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name);
+    const data = typeof f.data === "string" ? enc.encode(f.data) : f.data;
+    const crc = crc32(data);
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true);
+    local.setUint16(4, 20, true);
+    local.setUint16(6, 0x0800, true); // UTF-8 names
+    local.setUint16(8, 0, true);
+    local.setUint16(10, dosTime, true);
+    local.setUint16(12, dosDate, true);
+    local.setUint32(14, crc, true);
+    local.setUint32(18, data.length, true);
+    local.setUint32(22, data.length, true);
+    local.setUint16(26, name.length, true);
+    local.setUint16(28, 0, true);
+    chunks.push(new Uint8Array(local.buffer), name, data);
+    const cd = new DataView(new ArrayBuffer(46));
+    cd.setUint32(0, 0x02014b50, true);
+    cd.setUint16(4, 20, true);
+    cd.setUint16(6, 20, true);
+    cd.setUint16(8, 0x0800, true);
+    cd.setUint16(10, 0, true);
+    cd.setUint16(12, dosTime, true);
+    cd.setUint16(14, dosDate, true);
+    cd.setUint32(16, crc, true);
+    cd.setUint32(20, data.length, true);
+    cd.setUint32(24, data.length, true);
+    cd.setUint16(28, name.length, true);
+    cd.setUint32(42, offset, true);
+    central.push(new Uint8Array(cd.buffer), name);
+    offset += 30 + name.length + data.length;
+  }
+  const cdSize = central.reduce((s, c) => s + c.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, files.length, true);
+  end.setUint16(10, files.length, true);
+  end.setUint32(12, cdSize, true);
+  end.setUint32(16, offset, true);
+  const all = [...chunks, ...central, new Uint8Array(end.buffer)];
+  const out = new Uint8Array(all.reduce((s, c) => s + c.length, 0));
+  let o = 0;
+  for (const c of all) {
+    out.set(c, o);
+    o += c.length;
+  }
+  return out;
+}
+
+return { crc32, makeZip };
+})();
+// ---- src/ai.js
+const __m13 = (() => {
+const { buildCatalog } = __m2;
+const { SCHOOL_RULES } = __m3;
+// "AI návrh": turning an assignment (PDF / picture of the schematic) into the circuit description,
+// using only parts from the user's libraries.
+//  * Without an API key: the app builds a prompt to paste into Claude together with the PDF.
+//  * With the user's own Anthropic API key: the app calls the Messages API directly from the browser.
+
+
+const MODEL = "claude-opus-5-5";
+
+const FORMAT_HELP = `Formát popisu (jeden příkaz na řádek, # = komentář):
+title <název úlohy>
+board <šířka>x<výška>            # rozměr desky v mm (maximální rozměr ze zadání)
+rules width=40mil clearance=40mil  # šířka spojů a izolační mezera
+part <OZNAČENÍ> <součástka>[:<varianta/pouzdro>] [hodnota] [lib=<knihovna>] [edge]
+net <SÍŤ>: <OZNAČENÍ>.<pin> <OZNAČENÍ>.<pin> ...
+- <součástka> a <varianta> piš PŘESNĚ podle katalogu (rozlišuj velká/malá písmena).
+- piny piš podle názvů pinů z katalogu (nebo číslem plošky pouzdra).
+- "edge" = součástka patří na okraj desky (svorkovnice, konektory napájení a vstupů/výstupů).
+- hodnoty s mezerou dej do uvozovek: "LED zelená".`;
+
+function schoolRulesText(rules = SCHOOL_RULES) {
+  return `Školní pravidla pro DPS (dodrž je, pokud zadání neříká jinak):
+- deska maximálně v rozměru ze zadání; napájení a vstupy/výstupy přes svorkovnici nebo 2 plošky na okraji desky (označ "edge").
+- šířka spojů i izolační mezera ${rules.widthMil} mil.
+- rezistory v pouzdru 0207/10 (pokud nemají výkon nad 0,6 W).
+- kondenzátory podle skutečné součástky (rozteč vývodů a průměr).
+- jednostranná deska (spoje ve vrstvě Bottom), propojky jen jako rovné drátové propojky (to řeší až návrh desky).
+- u všech rezistorů a kondenzátorů uveď hodnotu (kvůli rozpisce).`;
+}
+
+/** Compact catalog of the user's parts for the prompt. */
+function catalogText(libraries, { maxEntries = 800, maxPins = 48 } = {}) {
+  const cat = buildCatalog(libraries).filter((e) => e.hasPackage);
+  const lines = [];
+  for (const e of cat.slice(0, maxEntries)) {
+    const devs = e.devices
+      .filter((d) => d.package)
+      .map((d) => (d.name ? `${d.name}=${d.package}` : `""=${d.package}`))
+      .join(", ");
+    const pins = e.pins.map((p) => (e.ds.gates.length > 1 ? `${p.gate}.${p.pin}` : p.pin));
+    const pinText = pins.length > maxPins ? pins.slice(0, maxPins).join(" ") + ` … (+${pins.length - maxPins})` : pins.join(" ");
+    const desc = e.ds.description ? ` – ${e.ds.description.slice(0, 90)}` : "";
+    lines.push(`${e.lib.name} | ${e.ds.name} | ${devs} | piny: ${pinText}${desc}`);
+  }
+  const more = cat.length > maxEntries ? `\n(… a dalších ${cat.length - maxEntries} součástek)` : "";
+  return `knihovna | součástka | varianty (varianta=pouzdro) | piny – popis\n${lines.join("\n")}${more}`;
+}
+
+function buildPrompt(libraries, { notes = "", rules } = {}) {
+  return `Jsi zkušený konstruktér DPS. Ze zadání (přiložené PDF / obrázek schématu) sestav popis zapojení pro generátor návrhu DPS do Fusion Electronics.
+
+Postup:
+1. Najdi v zadání schéma, seznam součástek a požadavky na desku (rozměr, pouzdra).
+2. Každou součástku namapuj na součástku z MÉHO KATALOGU níže – nic jiného nepoužívej. Když se nic nehodí, napiš to jako komentář (# CHYBÍ: …) a vynech ji.
+3. Pečlivě přepiš všechna propojení ze schématu do sítí (net). Každý pin smí být jen v jedné síti. Sítě pojmenuj srozumitelně (VCC, GND, OUT1 …).
+4. Zkontroluj, že žádný vývod nezůstal nezapojený omylem.
+
+${FORMAT_HELP}
+
+${schoolRulesText(rules)}
+${notes ? `\nPoznámky k zadání:\n${notes}\n` : ""}
+Odpověz POUZE popisem v bloku \`\`\`text … \`\`\` – bez dalšího komentáře.
+
+MŮJ KATALOG SOUČÁSTEK:
+${catalogText(libraries)}`;
+}
+
+/** Pull the description out of a reply (code fence if present). */
+function extractDescription(reply) {
+  const m = /```(?:text|txt|dps)?\s*\n([\s\S]*?)```/i.exec(reply);
+  return (m ? m[1] : reply).trim() + "\n";
+}
+
+function toBase64(bytes) {
+  let s = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) s += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  return btoa(s);
+}
+
+/**
+ * Call the Claude API from the browser with the user's own key.
+ * file: {name, type, bytes: Uint8Array} (PDF or image), optional.
+ */
+async function askClaude({ apiKey, prompt, file, signal }) {
+  const content = [];
+  if (file) {
+    const data = toBase64(file.bytes);
+    if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
+      content.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data } });
+    } else {
+      const media = /\.png$/i.test(file.name) ? "image/png" : /\.(jpe?g)$/i.test(file.name) ? "image/jpeg" : file.type;
+      content.push({ type: "image", source: { type: "base64", media_type: media, data } });
+    }
+  }
+  content.push({ type: "text", text: prompt });
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    signal,
+    headers: {
+      "content-type": "application/json",
+      "x-api-key": apiKey,
+      "anthropic-version": "2026-10-21",
+      "anthropic-beta": "server-side-fallback-2026-07-01",
+      "anthropic-dangerous-direct-browser-access": "true",
+    },
+    body: JSON.stringify({
+      model: MODEL,
+      max_tokens: 16000,
+      output_config: { effort: "high" },
+      fallbacks: "default",
+      messages: [{ role: "user", content }],
+    }),
+  });
+  let body;
+  try {
+    body = await res.json();
+  } catch {
+    body = null;
+  }
+  if (!res.ok) {
+    const msg = body && body.error ? body.error.message : `HTTP ${res.status}`;
+    if (res.status === 401) throw new Error("API klíč nebyl přijat (401). Zkontroluj ho v console.anthropic.com.");
+    if (res.status === 429) throw new Error("Moc požadavků najednou (429) – zkus to za chvíli.");
+    throw new Error(`Claude API: ${msg}`);
+  }
+  if (body.stop_reason === "refusal") throw new Error("Claude požadavek odmítl zpracovat.");
+  const text = (body.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
+  if (!text.trim()) throw new Error("Claude nevrátil žádný text.");
+  if (body.stop_reason === "max_tokens") throw new Error("Odpověď byla useknutá (příliš dlouhá).");
+  return text;
+}
+
+return { MODEL, FORMAT_HELP, catalogText, buildPrompt, extractDescription, askClaude };
+})();
+// ---- src/store.js
+const __m14 = (() => {
+
+// Persistence in the browser: uploaded libraries in IndexedDB (they can be large),
+// the description and settings in localStorage. Nothing leaves the computer.
+
+const DB = "dps-studio";
+const STORE = "libs";
+
+function open() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") return reject(new Error("IndexedDB není k dispozici"));
+    const req = indexedDB.open(DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: "fileName" });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function tx(mode, fn) {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const t = db.transaction(STORE, mode);
+    const st = t.objectStore(STORE);
+    const res = fn(st);
+    t.oncomplete = () => resolve(res && "result" in res ? res.result : undefined);
+    t.onerror = () => reject(t.error);
+  });
+}
+
+async function listStoredLibs() {
+  try {
+    return (await tx("readonly", (st) => st.getAll())) || [];
+  } catch {
+    return [];
+  }
+}
+
+async function putStoredLib(fileName, text) {
+  try {
+    await tx("readwrite", (st) => st.put({ fileName, text, added: Date.now() }));
+  } catch {
+    /* private mode etc. – libraries stay for this session only */
+  }
+}
+
+async function deleteStoredLib(fileName) {
+  try {
+    await tx("readwrite", (st) => st.delete(fileName));
+  } catch {
+    /* ignore */
+  }
+}
+
+function getSetting(key, def = null) {
+  try {
+    const v = localStorage.getItem("dps." + key);
+    return v === null ? def : v;
+  } catch {
+    return def;
+  }
+}
+
+function setSetting(key, value) {
+  try {
+    if (value === null || value === undefined) localStorage.removeItem("dps." + key);
+    else localStorage.setItem("dps." + key, value);
+  } catch {
+    /* ignore */
+  }
+}
+
+return { listStoredLibs, putStoredLib, deleteStoredLib, getSetting, setSetting };
+})();
+// ---- src/examples.js
+const __m15 = (() => {
+
+// GENERATED by tools/build.mjs from examples/ – do not edit.
+const EXAMPLE_LIB_NAME = "tester555.lbr";
+const EXAMPLE_LIB = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE eagle SYSTEM \"eagle.dtd\">\n<eagle version=\"9.6.2\">\n<drawing>\n<settings>\n<setting alwaysvectorfont=\"no\"/>\n<setting verticaltext=\"up\"/>\n</settings>\n<grid distance=\"0.1\" unitdist=\"inch\" unit=\"inch\" style=\"lines\" multiple=\"1\" display=\"no\" altdistance=\"0.01\" altunitdist=\"inch\" altunit=\"inch\"/>\n<layers>\n<layer number=\"1\" name=\"Top\" color=\"4\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"16\" name=\"Bottom\" color=\"1\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"17\" name=\"Pads\" color=\"2\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"18\" name=\"Vias\" color=\"2\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"19\" name=\"Unrouted\" color=\"6\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"20\" name=\"Dimension\" color=\"24\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"21\" name=\"tPlace\" color=\"7\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"22\" name=\"bPlace\" color=\"7\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"25\" name=\"tNames\" color=\"7\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"26\" name=\"bNames\" color=\"7\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"27\" name=\"tValues\" color=\"7\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"28\" name=\"bValues\" color=\"7\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"29\" name=\"tStop\" color=\"7\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"30\" name=\"bStop\" color=\"7\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"39\" name=\"tKeepout\" color=\"4\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"40\" name=\"bKeepout\" color=\"1\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"41\" name=\"tRestrict\" color=\"4\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"42\" name=\"bRestrict\" color=\"1\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"44\" name=\"Drills\" color=\"7\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"45\" name=\"Holes\" color=\"7\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"46\" name=\"Milling\" color=\"3\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"51\" name=\"tDocu\" color=\"7\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"52\" name=\"bDocu\" color=\"7\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"91\" name=\"Nets\" color=\"2\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"92\" name=\"Busses\" color=\"1\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"93\" name=\"Pins\" color=\"2\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"94\" name=\"Symbols\" color=\"4\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"95\" name=\"Names\" color=\"7\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"96\" name=\"Values\" color=\"7\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"97\" name=\"Info\" color=\"7\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n<layer number=\"98\" name=\"Guide\" color=\"6\" fill=\"1\" visible=\"yes\" active=\"yes\"/>\n</layers>\n<library>\n<packages>\n<package name=\"0207/10\">\n<description>Rezistor 0207, rozteč 10,16 mm</description>\n<pad name=\"1\" x=\"-5.08\" y=\"0\" drill=\"0.8\" diameter=\"2\" shape=\"round\" rot=\"R0\"/>\n<pad name=\"2\" x=\"5.08\" y=\"0\" drill=\"0.8\" diameter=\"2\" shape=\"round\" rot=\"R0\"/>\n<wire x1=\"-3.175\" y1=\"-1.27\" x2=\"3.175\" y2=\"-1.27\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"3.175\" y1=\"-1.27\" x2=\"3.175\" y2=\"1.27\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"3.175\" y1=\"1.27\" x2=\"-3.175\" y2=\"1.27\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"-3.175\" y1=\"1.27\" x2=\"-3.175\" y2=\"-1.27\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"-3.175\" y1=\"0\" x2=\"-3.9\" y2=\"0\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"3.175\" y1=\"0\" x2=\"3.9\" y2=\"0\" width=\"0.2032\" layer=\"21\"/>\n<text x=\"-3\" y=\"2\" size=\"1.27\" layer=\"25\">&gt;NAME</text>\n<text x=\"-3\" y=\"0.2\" size=\"1.27\" layer=\"27\">&gt;VALUE</text>\n</package>\n<package name=\"DO35-10\">\n<description>Dioda DO35 (1N4148), rozteč 10,16 mm</description>\n<pad name=\"A\" x=\"-5.08\" y=\"0\" drill=\"0.8\" diameter=\"2\" shape=\"round\" rot=\"R0\"/>\n<pad name=\"C\" x=\"5.08\" y=\"0\" drill=\"0.8\" diameter=\"2\" shape=\"round\" rot=\"R0\"/>\n<wire x1=\"-2.032\" y1=\"-0.95\" x2=\"2.032\" y2=\"-0.95\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"2.032\" y1=\"-0.95\" x2=\"2.032\" y2=\"0.95\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"2.032\" y1=\"0.95\" x2=\"-2.032\" y2=\"0.95\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"-2.032\" y1=\"0.95\" x2=\"-2.032\" y2=\"-0.95\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"1.4\" y1=\"-0.95\" x2=\"1.4\" y2=\"0.95\" width=\"0.5\" layer=\"21\"/>\n<text x=\"-3\" y=\"1.8\" size=\"1.27\" layer=\"25\">&gt;NAME</text>\n<text x=\"-3\" y=\"0\" size=\"1.27\" layer=\"27\">&gt;VALUE</text>\n</package>\n<package name=\"LED5MM\">\n<description>LED 5 mm, rozteč 2,54 mm (plochá strana = K)</description>\n<pad name=\"A\" x=\"-1.27\" y=\"0\" drill=\"0.8\" diameter=\"1.8\" shape=\"round\" rot=\"R0\"/>\n<pad name=\"K\" x=\"1.27\" y=\"0\" drill=\"0.8\" diameter=\"1.8\" shape=\"square\" rot=\"R0\"/>\n<circle x=\"0\" y=\"0\" radius=\"2.54\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"2.54\" y1=\"-1.6\" x2=\"2.54\" y2=\"1.6\" width=\"0.2032\" layer=\"21\"/>\n<text x=\"-2.5\" y=\"3.6\" size=\"1.27\" layer=\"25\">&gt;NAME</text>\n<text x=\"-2.5\" y=\"1.8\" size=\"1.27\" layer=\"27\">&gt;VALUE</text>\n</package>\n<package name=\"E2-5\">\n<description>Elektrolyt. kondenzátor Ø5 mm, rozteč 2 mm</description>\n<pad name=\"+\" x=\"-1\" y=\"0\" drill=\"0.8\" diameter=\"1.6\" shape=\"square\" rot=\"R0\"/>\n<pad name=\"-\" x=\"1\" y=\"0\" drill=\"0.8\" diameter=\"1.6\" shape=\"round\" rot=\"R0\"/>\n<circle x=\"0\" y=\"0\" radius=\"2.5\" width=\"0.2032\" layer=\"21\"/>\n<text x=\"-2.3\" y=\"1.3\" size=\"1\" layer=\"21\">+</text>\n<text x=\"-2.5\" y=\"3.4\" size=\"1.27\" layer=\"25\">&gt;NAME</text>\n<text x=\"-2.5\" y=\"1.6\" size=\"1.27\" layer=\"27\">&gt;VALUE</text>\n</package>\n<package name=\"E2,5-6\">\n<description>Elektrolyt. kondenzátor Ø6,3 mm, rozteč 2,5 mm</description>\n<pad name=\"+\" x=\"-1.25\" y=\"0\" drill=\"0.8\" diameter=\"1.8\" shape=\"square\" rot=\"R0\"/>\n<pad name=\"-\" x=\"1.25\" y=\"0\" drill=\"0.8\" diameter=\"1.8\" shape=\"round\" rot=\"R0\"/>\n<circle x=\"0\" y=\"0\" radius=\"3.15\" width=\"0.2032\" layer=\"21\"/>\n<text x=\"-2.8\" y=\"1.6\" size=\"1\" layer=\"21\">+</text>\n<text x=\"-3\" y=\"4\" size=\"1.27\" layer=\"25\">&gt;NAME</text>\n<text x=\"-3\" y=\"2.2\" size=\"1.27\" layer=\"27\">&gt;VALUE</text>\n</package>\n<package name=\"C5B2.5\">\n<description>Keramický kondenzátor, rozteč 5,08 mm</description>\n<pad name=\"1\" x=\"-2.54\" y=\"0\" drill=\"0.8\" diameter=\"1.9\" shape=\"round\" rot=\"R0\"/>\n<pad name=\"2\" x=\"2.54\" y=\"0\" drill=\"0.8\" diameter=\"1.9\" shape=\"round\" rot=\"R0\"/>\n<wire x1=\"-3.6\" y1=\"-1.27\" x2=\"3.6\" y2=\"-1.27\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"3.6\" y1=\"-1.27\" x2=\"3.6\" y2=\"1.27\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"3.6\" y1=\"1.27\" x2=\"-3.6\" y2=\"1.27\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"-3.6\" y1=\"1.27\" x2=\"-3.6\" y2=\"-1.27\" width=\"0.2032\" layer=\"21\"/>\n<text x=\"-3.5\" y=\"2\" size=\"1.27\" layer=\"25\">&gt;NAME</text>\n<text x=\"-3.5\" y=\"0.2\" size=\"1.27\" layer=\"27\">&gt;VALUE</text>\n</package>\n<package name=\"DIL14\">\n<description>Objímka DIL14 (precizní), rozteč 2,54 / 7,62 mm</description>\n<pad name=\"1\" x=\"-7.62\" y=\"-3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<pad name=\"14\" x=\"-7.62\" y=\"3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<pad name=\"2\" x=\"-5.08\" y=\"-3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<pad name=\"13\" x=\"-5.08\" y=\"3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<pad name=\"3\" x=\"-2.54\" y=\"-3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<pad name=\"12\" x=\"-2.54\" y=\"3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<pad name=\"4\" x=\"0\" y=\"-3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<pad name=\"11\" x=\"0\" y=\"3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<pad name=\"5\" x=\"2.54\" y=\"-3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<pad name=\"10\" x=\"2.54\" y=\"3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<pad name=\"6\" x=\"5.08\" y=\"-3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<pad name=\"9\" x=\"5.08\" y=\"3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<pad name=\"7\" x=\"7.62\" y=\"-3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<pad name=\"8\" x=\"7.62\" y=\"3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<wire x1=\"-9.19\" y1=\"-2.4\" x2=\"9.19\" y2=\"-2.4\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"9.19\" y1=\"-2.4\" x2=\"9.19\" y2=\"2.4\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"9.19\" y1=\"2.4\" x2=\"-9.19\" y2=\"2.4\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"-9.19\" y1=\"2.4\" x2=\"-9.19\" y2=\"-2.4\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"-9.19\" y1=\"-0.8\" x2=\"-8.39\" y2=\"0\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"-8.39\" y1=\"0\" x2=\"-9.19\" y2=\"0.8\" width=\"0.2032\" layer=\"21\"/>\n<text x=\"-9.19\" y=\"5.6\" size=\"1.27\" layer=\"25\">&gt;NAME</text>\n<text x=\"-9.19\" y=\"3.8\" size=\"1.27\" layer=\"27\">&gt;VALUE</text>\n</package>\n<package name=\"DIL8\">\n<description>Objímka DIL8 (precizní), rozteč 2,54 / 7,62 mm</description>\n<pad name=\"1\" x=\"-3.81\" y=\"-3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<pad name=\"8\" x=\"-3.81\" y=\"3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<pad name=\"2\" x=\"-1.27\" y=\"-3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<pad name=\"7\" x=\"-1.27\" y=\"3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<pad name=\"3\" x=\"1.27\" y=\"-3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<pad name=\"6\" x=\"1.27\" y=\"3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<pad name=\"4\" x=\"3.81\" y=\"-3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<pad name=\"5\" x=\"3.81\" y=\"3.81\" drill=\"0.8\" diameter=\"1.4\" shape=\"long\" rot=\"R90\"/>\n<wire x1=\"-5.38\" y1=\"-2.4\" x2=\"5.38\" y2=\"-2.4\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"5.38\" y1=\"-2.4\" x2=\"5.38\" y2=\"2.4\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"5.38\" y1=\"2.4\" x2=\"-5.38\" y2=\"2.4\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"-5.38\" y1=\"2.4\" x2=\"-5.38\" y2=\"-2.4\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"-5.38\" y1=\"-0.8\" x2=\"-4.58\" y2=\"0\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"-4.58\" y1=\"0\" x2=\"-5.38\" y2=\"0.8\" width=\"0.2032\" layer=\"21\"/>\n<text x=\"-5.38\" y=\"5.6\" size=\"1.27\" layer=\"25\">&gt;NAME</text>\n<text x=\"-5.38\" y=\"3.8\" size=\"1.27\" layer=\"27\">&gt;VALUE</text>\n</package>\n<package name=\"ARK500/2\">\n<description>Svorkovnice 2 piny, rozteč 5,08 mm</description>\n<pad name=\"1\" x=\"-2.54\" y=\"0\" drill=\"1.3\" diameter=\"2.6\" shape=\"square\" rot=\"R0\"/>\n<pad name=\"2\" x=\"2.54\" y=\"0\" drill=\"1.3\" diameter=\"2.6\" shape=\"round\" rot=\"R0\"/>\n<wire x1=\"-5\" y1=\"-3.5\" x2=\"5\" y2=\"-3.5\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"5\" y1=\"-3.5\" x2=\"5\" y2=\"4\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"5\" y1=\"4\" x2=\"-5\" y2=\"4\" width=\"0.2032\" layer=\"21\"/>\n<wire x1=\"-5\" y1=\"4\" x2=\"-5\" y2=\"-3.5\" width=\"0.2032\" layer=\"21\"/>\n<text x=\"-5\" y=\"5\" size=\"1.27\" layer=\"25\">&gt;NAME</text>\n<text x=\"-5\" y=\"3.2\" size=\"1.27\" layer=\"27\">&gt;VALUE</text>\n</package>\n</packages>\n<symbols>\n<symbol name=\"R\">\n<pin name=\"1\" x=\"-5.08\" y=\"0\" visible=\"off\" length=\"short\" direction=\"pas\" rot=\"R0\"/>\n<pin name=\"2\" x=\"5.08\" y=\"0\" visible=\"off\" length=\"short\" direction=\"pas\" rot=\"R180\"/>\n<wire x1=\"-2.54\" y1=\"-0.889\" x2=\"2.54\" y2=\"-0.889\" width=\"0.254\" layer=\"94\"/>\n<wire x1=\"2.54\" y1=\"-0.889\" x2=\"2.54\" y2=\"0.889\" width=\"0.254\" layer=\"94\"/>\n<wire x1=\"2.54\" y1=\"0.889\" x2=\"-2.54\" y2=\"0.889\" width=\"0.254\" layer=\"94\"/>\n<wire x1=\"-2.54\" y1=\"0.889\" x2=\"-2.54\" y2=\"-0.889\" width=\"0.254\" layer=\"94\"/>\n<text x=\"-2.54\" y=\"2\" size=\"1.778\" layer=\"95\">&gt;NAME</text>\n<text x=\"-2.54\" y=\"-0.54\" size=\"1.778\" layer=\"96\">&gt;VALUE</text>\n</symbol>\n<symbol name=\"D\">\n<pin name=\"A\" x=\"-5.08\" y=\"0\" visible=\"off\" length=\"short\" direction=\"pas\" rot=\"R0\"/>\n<pin name=\"C\" x=\"5.08\" y=\"0\" visible=\"off\" length=\"short\" direction=\"pas\" rot=\"R180\"/>\n<polygon width=\"0.254\" layer=\"94\">\n<vertex x=\"-1.27\" y=\"1.524\"/>\n<vertex x=\"-1.27\" y=\"-1.524\"/>\n<vertex x=\"1.27\" y=\"0\"/>\n</polygon>\n<wire x1=\"1.27\" y1=\"1.524\" x2=\"1.27\" y2=\"-1.524\" width=\"0.254\" layer=\"94\"/>\n<wire x1=\"-2.54\" y1=\"0\" x2=\"2.54\" y2=\"0\" width=\"0.254\" layer=\"94\"/>\n<text x=\"-2.54\" y=\"2.4\" size=\"1.778\" layer=\"95\">&gt;NAME</text>\n<text x=\"-2.54\" y=\"-0.14\" size=\"1.778\" layer=\"96\">&gt;VALUE</text>\n</symbol>\n<symbol name=\"LED\">\n<pin name=\"A\" x=\"0\" y=\"5.08\" visible=\"off\" length=\"short\" direction=\"pas\" rot=\"R270\"/>\n<pin name=\"C\" x=\"0\" y=\"-5.08\" visible=\"off\" length=\"short\" direction=\"pas\" rot=\"R90\"/>\n<polygon width=\"0.254\" layer=\"94\">\n<vertex x=\"-1.524\" y=\"1.27\"/>\n<vertex x=\"1.524\" y=\"1.27\"/>\n<vertex x=\"0\" y=\"-1.27\"/>\n</polygon>\n<wire x1=\"-1.524\" y1=\"-1.27\" x2=\"1.524\" y2=\"-1.27\" width=\"0.254\" layer=\"94\"/>\n<wire x1=\"0\" y1=\"2.54\" x2=\"0\" y2=\"-2.54\" width=\"0.254\" layer=\"94\"/>\n<wire x1=\"2\" y1=\"0.3\" x2=\"3.4\" y2=\"1.7\" width=\"0.254\" layer=\"94\"/>\n<wire x1=\"2\" y1=\"-0.9\" x2=\"3.4\" y2=\"0.5\" width=\"0.254\" layer=\"94\"/>\n<text x=\"2.54\" y=\"1.27\" size=\"1.778\" layer=\"95\">&gt;NAME</text>\n<text x=\"2.54\" y=\"-1.27\" size=\"1.778\" layer=\"96\">&gt;VALUE</text>\n</symbol>\n<symbol name=\"CPOL\">\n<pin name=\"+\" x=\"0\" y=\"5.08\" visible=\"off\" length=\"short\" direction=\"pas\" rot=\"R270\"/>\n<pin name=\"-\" x=\"0\" y=\"-5.08\" visible=\"off\" length=\"short\" direction=\"pas\" rot=\"R90\"/>\n<wire x1=\"-1.905\" y1=\"0.635\" x2=\"1.905\" y2=\"0.635\" width=\"0.4064\" layer=\"94\"/>\n<wire x1=\"-1.905\" y1=\"-0.889\" x2=\"1.905\" y2=\"-0.381\" width=\"0.4064\" layer=\"94\"/>\n<wire x1=\"0\" y1=\"2.54\" x2=\"0\" y2=\"0.635\" width=\"0.254\" layer=\"94\"/>\n<wire x1=\"0\" y1=\"-2.54\" x2=\"0\" y2=\"-0.635\" width=\"0.254\" layer=\"94\"/>\n<text x=\"-2\" y=\"1\" size=\"1.27\" layer=\"94\">+</text>\n<text x=\"2.54\" y=\"1.27\" size=\"1.778\" layer=\"95\">&gt;NAME</text>\n<text x=\"2.54\" y=\"-1.27\" size=\"1.778\" layer=\"96\">&gt;VALUE</text>\n</symbol>\n<symbol name=\"C\">\n<pin name=\"1\" x=\"0\" y=\"5.08\" visible=\"off\" length=\"short\" direction=\"pas\" rot=\"R270\"/>\n<pin name=\"2\" x=\"0\" y=\"-5.08\" visible=\"off\" length=\"short\" direction=\"pas\" rot=\"R90\"/>\n<wire x1=\"-1.905\" y1=\"0.635\" x2=\"1.905\" y2=\"0.635\" width=\"0.4064\" layer=\"94\"/>\n<wire x1=\"-1.905\" y1=\"-0.635\" x2=\"1.905\" y2=\"-0.635\" width=\"0.4064\" layer=\"94\"/>\n<wire x1=\"0\" y1=\"2.54\" x2=\"0\" y2=\"0.635\" width=\"0.254\" layer=\"94\"/>\n<wire x1=\"0\" y1=\"-2.54\" x2=\"0\" y2=\"-0.635\" width=\"0.254\" layer=\"94\"/>\n<text x=\"2.54\" y=\"1.27\" size=\"1.778\" layer=\"95\">&gt;NAME</text>\n<text x=\"2.54\" y=\"-1.27\" size=\"1.778\" layer=\"96\">&gt;VALUE</text>\n</symbol>\n<symbol name=\"NE556\">\n<pin name=\"DIS1\" x=\"-15.24\" y=\"7.62\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R0\"/>\n<pin name=\"THR1\" x=\"-15.24\" y=\"5.08\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R0\"/>\n<pin name=\"CV1\" x=\"-15.24\" y=\"2.54\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R0\"/>\n<pin name=\"RES1\" x=\"-15.24\" y=\"0\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R0\"/>\n<pin name=\"OUT1\" x=\"-15.24\" y=\"-2.54\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R0\"/>\n<pin name=\"TRIG1\" x=\"-15.24\" y=\"-5.08\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R0\"/>\n<pin name=\"GND\" x=\"-15.24\" y=\"-7.62\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R0\"/>\n<pin name=\"VCC\" x=\"15.24\" y=\"7.62\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R180\"/>\n<pin name=\"DIS2\" x=\"15.24\" y=\"5.08\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R180\"/>\n<pin name=\"THR2\" x=\"15.24\" y=\"2.54\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R180\"/>\n<pin name=\"CV2\" x=\"15.24\" y=\"0\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R180\"/>\n<pin name=\"RES2\" x=\"15.24\" y=\"-2.54\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R180\"/>\n<pin name=\"OUT2\" x=\"15.24\" y=\"-5.08\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R180\"/>\n<pin name=\"TRIG2\" x=\"15.24\" y=\"-7.62\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R180\"/>\n<wire x1=\"-10.16\" y1=\"-10.16\" x2=\"10.16\" y2=\"-10.16\" width=\"0.254\" layer=\"94\"/>\n<wire x1=\"10.16\" y1=\"-10.16\" x2=\"10.16\" y2=\"10.16\" width=\"0.254\" layer=\"94\"/>\n<wire x1=\"10.16\" y1=\"10.16\" x2=\"-10.16\" y2=\"10.16\" width=\"0.254\" layer=\"94\"/>\n<wire x1=\"-10.16\" y1=\"10.16\" x2=\"-10.16\" y2=\"-10.16\" width=\"0.254\" layer=\"94\"/>\n<text x=\"-10.16\" y=\"11.22\" size=\"1.778\" layer=\"95\">&gt;NAME</text>\n<text x=\"-10.16\" y=\"8.68\" size=\"1.778\" layer=\"96\">&gt;VALUE</text>\n</symbol>\n<symbol name=\"NE555\">\n<pin name=\"GND\" x=\"-12.7\" y=\"5.08\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R0\"/>\n<pin name=\"TRIG\" x=\"-12.7\" y=\"2.54\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R0\"/>\n<pin name=\"OUT\" x=\"-12.7\" y=\"0\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R0\"/>\n<pin name=\"RES\" x=\"-12.7\" y=\"-2.54\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R0\"/>\n<pin name=\"VCC\" x=\"12.7\" y=\"5.08\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R180\"/>\n<pin name=\"DIS\" x=\"12.7\" y=\"2.54\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R180\"/>\n<pin name=\"THR\" x=\"12.7\" y=\"0\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R180\"/>\n<pin name=\"CV\" x=\"12.7\" y=\"-2.54\" visible=\"pin\" length=\"middle\" direction=\"pas\" rot=\"R180\"/>\n<wire x1=\"-7.62\" y1=\"-5.08\" x2=\"7.62\" y2=\"-5.08\" width=\"0.254\" layer=\"94\"/>\n<wire x1=\"7.62\" y1=\"-5.08\" x2=\"7.62\" y2=\"7.62\" width=\"0.254\" layer=\"94\"/>\n<wire x1=\"7.62\" y1=\"7.62\" x2=\"-7.62\" y2=\"7.62\" width=\"0.254\" layer=\"94\"/>\n<wire x1=\"-7.62\" y1=\"7.62\" x2=\"-7.62\" y2=\"-5.08\" width=\"0.254\" layer=\"94\"/>\n<text x=\"-7.62\" y=\"8.68\" size=\"1.778\" layer=\"95\">&gt;NAME</text>\n<text x=\"-7.62\" y=\"6.14\" size=\"1.778\" layer=\"96\">&gt;VALUE</text>\n</symbol>\n<symbol name=\"X2\">\n<pin name=\"1\" x=\"-5.08\" y=\"2.54\" visible=\"pad\" length=\"short\" direction=\"pas\" rot=\"R0\"/>\n<pin name=\"2\" x=\"-5.08\" y=\"-2.54\" visible=\"pad\" length=\"short\" direction=\"pas\" rot=\"R0\"/>\n<wire x1=\"-2.54\" y1=\"-5.08\" x2=\"2.54\" y2=\"-5.08\" width=\"0.254\" layer=\"94\"/>\n<wire x1=\"2.54\" y1=\"-5.08\" x2=\"2.54\" y2=\"5.08\" width=\"0.254\" layer=\"94\"/>\n<wire x1=\"2.54\" y1=\"5.08\" x2=\"-2.54\" y2=\"5.08\" width=\"0.254\" layer=\"94\"/>\n<wire x1=\"-2.54\" y1=\"5.08\" x2=\"-2.54\" y2=\"-5.08\" width=\"0.254\" layer=\"94\"/>\n<text x=\"-2.54\" y=\"6.6\" size=\"1.778\" layer=\"95\">&gt;NAME</text>\n<text x=\"-2.54\" y=\"4.06\" size=\"1.778\" layer=\"96\">&gt;VALUE</text>\n</symbol>\n</symbols>\n<devicesets>\n<deviceset name=\"R\" prefix=\"R\" uservalue=\"yes\">\n<description>Rezistor 0,25 W</description>\n<gates>\n<gate name=\"G$1\" symbol=\"R\" x=\"0\" y=\"0\"/>\n</gates>\n<devices>\n<device name=\"\" package=\"0207/10\">\n<connects>\n<connect gate=\"G$1\" pin=\"1\" pad=\"1\"/>\n<connect gate=\"G$1\" pin=\"2\" pad=\"2\"/>\n</connects>\n<technologies>\n<technology name=\"\"/>\n</technologies>\n</device>\n</devices>\n</deviceset>\n<deviceset name=\"1N4148\" prefix=\"D\" uservalue=\"yes\">\n<description>Dioda 1N4148</description>\n<gates>\n<gate name=\"G$1\" symbol=\"D\" x=\"0\" y=\"0\"/>\n</gates>\n<devices>\n<device name=\"\" package=\"DO35-10\">\n<connects>\n<connect gate=\"G$1\" pin=\"A\" pad=\"A\"/>\n<connect gate=\"G$1\" pin=\"C\" pad=\"C\"/>\n</connects>\n<technologies>\n<technology name=\"\"/>\n</technologies>\n</device>\n</devices>\n</deviceset>\n<deviceset name=\"LED\" prefix=\"D\" uservalue=\"yes\">\n<description>LED 5 mm</description>\n<gates>\n<gate name=\"G$1\" symbol=\"LED\" x=\"0\" y=\"0\"/>\n</gates>\n<devices>\n<device name=\"\" package=\"LED5MM\">\n<connects>\n<connect gate=\"G$1\" pin=\"A\" pad=\"A\"/>\n<connect gate=\"G$1\" pin=\"C\" pad=\"K\"/>\n</connects>\n<technologies>\n<technology name=\"\"/>\n</technologies>\n</device>\n</devices>\n</deviceset>\n<deviceset name=\"CPOL-E2-5\" prefix=\"C\" uservalue=\"yes\">\n<description>Elektrolyt Ø5, rozteč 2 mm</description>\n<gates>\n<gate name=\"G$1\" symbol=\"CPOL\" x=\"0\" y=\"0\"/>\n</gates>\n<devices>\n<device name=\"\" package=\"E2-5\">\n<connects>\n<connect gate=\"G$1\" pin=\"+\" pad=\"+\"/>\n<connect gate=\"G$1\" pin=\"-\" pad=\"-\"/>\n</connects>\n<technologies>\n<technology name=\"\"/>\n</technologies>\n</device>\n</devices>\n</deviceset>\n<deviceset name=\"CPOL-E2,5-6\" prefix=\"C\" uservalue=\"yes\">\n<description>Elektrolyt Ø6,3, rozteč 2,5 mm</description>\n<gates>\n<gate name=\"G$1\" symbol=\"CPOL\" x=\"0\" y=\"0\"/>\n</gates>\n<devices>\n<device name=\"\" package=\"E2,5-6\">\n<connects>\n<connect gate=\"G$1\" pin=\"+\" pad=\"+\"/>\n<connect gate=\"G$1\" pin=\"-\" pad=\"-\"/>\n</connects>\n<technologies>\n<technology name=\"\"/>\n</technologies>\n</device>\n</devices>\n</deviceset>\n<deviceset name=\"C-5MM\" prefix=\"C\" uservalue=\"yes\">\n<description>Keramika, rozteč 5,08 mm</description>\n<gates>\n<gate name=\"G$1\" symbol=\"C\" x=\"0\" y=\"0\"/>\n</gates>\n<devices>\n<device name=\"\" package=\"C5B2.5\">\n<connects>\n<connect gate=\"G$1\" pin=\"1\" pad=\"1\"/>\n<connect gate=\"G$1\" pin=\"2\" pad=\"2\"/>\n</connects>\n<technologies>\n<technology name=\"\"/>\n</technologies>\n</device>\n</devices>\n</deviceset>\n<deviceset name=\"NE556\" prefix=\"IO\" uservalue=\"yes\">\n<description>Dvojitý časovač NE556</description>\n<gates>\n<gate name=\"G$1\" symbol=\"NE556\" x=\"0\" y=\"0\"/>\n</gates>\n<devices>\n<device name=\"\" package=\"DIL14\">\n<connects>\n<connect gate=\"G$1\" pin=\"DIS1\" pad=\"1\"/>\n<connect gate=\"G$1\" pin=\"THR1\" pad=\"2\"/>\n<connect gate=\"G$1\" pin=\"CV1\" pad=\"3\"/>\n<connect gate=\"G$1\" pin=\"RES1\" pad=\"4\"/>\n<connect gate=\"G$1\" pin=\"OUT1\" pad=\"5\"/>\n<connect gate=\"G$1\" pin=\"TRIG1\" pad=\"6\"/>\n<connect gate=\"G$1\" pin=\"GND\" pad=\"7\"/>\n<connect gate=\"G$1\" pin=\"TRIG2\" pad=\"8\"/>\n<connect gate=\"G$1\" pin=\"OUT2\" pad=\"9\"/>\n<connect gate=\"G$1\" pin=\"RES2\" pad=\"10\"/>\n<connect gate=\"G$1\" pin=\"CV2\" pad=\"11\"/>\n<connect gate=\"G$1\" pin=\"THR2\" pad=\"12\"/>\n<connect gate=\"G$1\" pin=\"DIS2\" pad=\"13\"/>\n<connect gate=\"G$1\" pin=\"VCC\" pad=\"14\"/>\n</connects>\n<technologies>\n<technology name=\"\"/>\n</technologies>\n</device>\n</devices>\n</deviceset>\n<deviceset name=\"NE555\" prefix=\"IO\" uservalue=\"yes\">\n<description>Časovač NE555</description>\n<gates>\n<gate name=\"G$1\" symbol=\"NE555\" x=\"0\" y=\"0\"/>\n</gates>\n<devices>\n<device name=\"\" package=\"DIL8\">\n<connects>\n<connect gate=\"G$1\" pin=\"GND\" pad=\"1\"/>\n<connect gate=\"G$1\" pin=\"TRIG\" pad=\"2\"/>\n<connect gate=\"G$1\" pin=\"OUT\" pad=\"3\"/>\n<connect gate=\"G$1\" pin=\"RES\" pad=\"4\"/>\n<connect gate=\"G$1\" pin=\"CV\" pad=\"5\"/>\n<connect gate=\"G$1\" pin=\"THR\" pad=\"6\"/>\n<connect gate=\"G$1\" pin=\"DIS\" pad=\"7\"/>\n<connect gate=\"G$1\" pin=\"VCC\" pad=\"8\"/>\n</connects>\n<technologies>\n<technology name=\"\"/>\n</technologies>\n</device>\n</devices>\n</deviceset>\n<deviceset name=\"SVORKA-2\" prefix=\"X\" uservalue=\"yes\">\n<description>Svorkovnice 2 piny</description>\n<gates>\n<gate name=\"G$1\" symbol=\"X2\" x=\"0\" y=\"0\"/>\n</gates>\n<devices>\n<device name=\"\" package=\"ARK500/2\">\n<connects>\n<connect gate=\"G$1\" pin=\"1\" pad=\"1\"/>\n<connect gate=\"G$1\" pin=\"2\" pad=\"2\"/>\n</connects>\n<technologies>\n<technology name=\"\"/>\n</technologies>\n</device>\n</devices>\n</deviceset>\n</devicesets>\n</library>\n</drawing>\n</eagle>\n";
+const EXAMPLE_TEXT = "# Úloha 29 – Tester NE555 a NE556 (PE AR 11/2016, obr. 7)\n# Knihovna: examples/tester555.lbr (nahraď vlastní knihovnou z Fusionu a uprav názvy součástek)\ntitle Tester NE555 a NE556\nboard 70x50\nrules width=40mil clearance=40mil\n\npart X1  SVORKA-2     9V edge\npart D5  1N4148\npart C6  CPOL-E2,5-6  100u/16V\npart R1  R            1k\npart R2  R            150k\npart C1  CPOL-E2-5    10u/16V\npart C3  C-5MM        10n\npart IO1 NE556\npart R3  R            390\npart D1  LED          \"LED zelená\"\npart D2  LED          \"LED červená\"\npart R4  R            390\npart R5  R            1k\npart R6  R            150k\npart C2  CPOL-E2-5    10u/16V\npart C4  C-5MM        10n\npart R7  R            390\npart D3  LED          \"LED zelená\"\npart D4  LED          \"LED červená\"\npart R8  R            390\npart IO2 NE555\npart C5  C-5MM        10n\n\nnet VIN:  X1.1 D5.A\nnet VCC:  D5.C C6.+ R1.1 R3.1 R5.1 R7.1 IO1.VCC IO1.RES1 IO1.RES2 IO2.VCC IO2.RES\nnet GND:  X1.2 C6.- C1.- C2.- C3.2 C4.2 C5.2 R4.2 R8.2 IO1.GND IO2.GND\nnet DIS1: R1.2 R2.1 IO1.DIS1\nnet TH1:  R2.2 C1.+ IO1.THR1 IO1.TRIG1\nnet CV1:  IO1.CV1 C3.1\nnet OUT1: IO1.OUT1 D1.C D2.A\nnet LG1:  R3.2 D1.A\nnet LR1:  D2.C R4.1\nnet DIS2: R5.2 R6.1 IO1.DIS2 IO2.DIS\nnet TH2:  R6.2 C2.+ IO1.THR2 IO1.TRIG2 IO2.THR IO2.TRIG\nnet CV2:  IO1.CV2 C4.1\nnet CV3:  IO2.CV C5.1\nnet OUT2: IO1.OUT2 IO2.OUT D3.C D4.A\nnet LG2:  R7.2 D3.A\nnet LR2:  D4.C R8.1\n";
+
+return { EXAMPLE_LIB_NAME, EXAMPLE_LIB, EXAMPLE_TEXT };
+})();
+// ---- src/app.js
+const __m16 = (() => {
+const { loadLibraryFile, buildCatalog, searchCatalog } = __m2;
+const { parseDesign, nextPartName, SCHOOL_RULES } = __m3;
+const { generate } = __m10;
+const { boardSvg, schematicSvg } = __m11;
+const { makeZip } = __m12;
+const { buildPrompt, askClaude, extractDescription, MODEL } = __m13;
+const { listStoredLibs, putStoredLib, deleteStoredLib, getSetting, setSetting } = __m14;
+const { EXAMPLE_LIB_NAME, EXAMPLE_LIB, EXAMPLE_TEXT } = __m15;
+// DPS Studio – browser UI.
+
+
+
+
+
+
+
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+const state = {
+  files: new Map(), // fileName -> {text, kind, libraries, note}
+  libraries: [],
+  catalog: [],
+  result: null,
+};
+
+// ----------------------------------------------------------------------------- libraries
+function rebuildLibraries() {
+  state.libraries = [...state.files.values()].flatMap((f) => f.libraries);
+  state.catalog = buildCatalog(state.libraries).filter((e) => e.hasPackage || e.pins.some((p) => p.direction === "sup"));
+  renderLibs();
+  renderResults();
+}
+
+function addLibraryFile(fileName, text, persist = true) {
+  const r = loadLibraryFile(fileName, text);
+  state.files.set(fileName, { text, ...r });
+  if (persist) putStoredLib(fileName, text);
+  return r;
+}
+
+async function onFiles(fileList) {
+  const msgs = [];
+  for (const f of fileList) {
+    try {
+      const text = await f.text();
+      const r = addLibraryFile(f.name, text);
+      const n = r.libraries.reduce((s, l) => s + l.devicesets.size, 0);
+      msgs.push({ cls: "ok", msg: `${f.name}: ${r.libraries.length} knihoven, ${n} součástek` });
+      if (r.note) msgs.push({ cls: "warn", msg: r.note });
+    } catch (e) {
+      msgs.push({ cls: "err", msg: `${f.name}: ${e.message}` });
+    }
+  }
+  rebuildLibraries();
+  showMessages(msgs);
+}
+
+function renderLibs() {
+  const ul = $("lib-list");
+  ul.innerHTML = "";
+  if (!state.files.size) {
+    ul.innerHTML = `<li><small>Zatím žádná knihovna. Zkus <b>Ukázka</b> nahoře.</small></li>`;
+    return;
+  }
+  for (const [fileName, f] of state.files) {
+    const n = f.libraries.reduce((s, l) => s + l.devicesets.size, 0);
+    const li = document.createElement("li");
+    const names = f.kind === "lbr" ? "" : ` <small>(${f.libraries.length} knihoven)</small>`;
+    li.innerHTML = `<span title="${esc(fileName)}">${esc(fileName)}${names}<br><small>${n} součástek</small></span>`;
+    const del = document.createElement("button");
+    del.textContent = "✕";
+    del.title = "Odebrat knihovnu";
+    del.onclick = () => {
+      state.files.delete(fileName);
+      deleteStoredLib(fileName);
+      rebuildLibraries();
+    };
+    li.appendChild(del);
+    ul.appendChild(li);
+  }
+}
+
+// ----------------------------------------------------------------------------- search
+function renderResults() {
+  const q = $("search").value;
+  const ul = $("results");
+  ul.innerHTML = "";
+  if (!state.catalog.length) return;
+  const hits = searchCatalog(state.catalog, q, 80);
+  if (!hits.length) {
+    ul.innerHTML = `<li class="hint">Nic nenalezeno.</li>`;
+    return;
+  }
+  for (const e of hits) {
+    const li = document.createElement("li");
+    li.innerHTML = `<div><span class="name">${esc(e.ds.name)}</span><span class="lib">${esc(e.lib.name)}</span></div>`
+      + (e.ds.description ? `<div class="desc" title="${esc(e.ds.description)}">${esc(e.ds.description)}</div>` : "");
+    const pk = document.createElement("div");
+    pk.className = "pk";
+    for (const d of e.ds.devices) {
+      const b = document.createElement("button");
+      b.textContent = d.package || "(jen schéma)";
+      b.title = `${e.ds.name}${d.name ? ":" + d.name : ""} – pouzdro ${d.package || "žádné"}\npiny: ${e.pins.map((p) => p.pin).slice(0, 30).join(" ")}`;
+      b.onclick = () => insertPart(e, d);
+      pk.appendChild(b);
+    }
+    li.appendChild(pk);
+    ul.appendChild(li);
+  }
+}
+
+function quoteTok(s) {
+  return /[\s"#]/.test(s) || s === "" ? `"${s.replace(/"/g, "")}"` : s;
+}
+
+function insertPart(entry, device) {
+  const ed = $("editor");
+  const text = ed.value;
+  const ds = entry.ds;
+  let spec = ds.name;
+  if (ds.devices.length > 1) spec += ":" + (device.name || device.package || "");
+  const libs = new Set(state.catalog.filter((e) => e.ds.name === ds.name).map((e) => e.lib.name));
+  const name = nextPartName(text, ds.prefix || "U");
+  let line = `part ${name} ${quoteTok(spec)}`;
+  if (ds.uservalue) line += " ?";
+  if (libs.size > 1) line += ` lib=${quoteTok(entry.lib.name)}`;
+  const lines = text.split("\n");
+  let at = -1;
+  lines.forEach((l, i) => {
+    if (/^\s*part\b/i.test(l)) at = i;
+  });
+  if (at < 0) lines.forEach((l, i) => {
+    if (/^\s*(title|board|rules)\b/i.test(l)) at = i;
+  });
+  lines.splice(at + 1, 0, line);
+  ed.value = lines.join("\n");
+  saveText();
+  selectLine(at + 2, ds.uservalue ? "?" : null);
+}
+
+// ----------------------------------------------------------------------------- editor + settings
+function saveText() {
+  setSetting("text", $("editor").value);
+}
+
+function selectLine(lineNo, selectToken = null) {
+  const ed = $("editor");
+  const lines = ed.value.split("\n");
+  if (lineNo < 1 || lineNo > lines.length) return;
+  let start = 0;
+  for (let i = 0; i < lineNo - 1; i++) start += lines[i].length + 1;
+  let s = start;
+  let e = start + lines[lineNo - 1].length;
+  if (selectToken) {
+    const k = lines[lineNo - 1].lastIndexOf(selectToken);
+    if (k >= 0) {
+      s = start + k;
+      e = s + selectToken.length;
+    }
+  }
+  ed.focus();
+  ed.setSelectionRange(s, e);
+  const lh = parseFloat(getComputedStyle(ed).lineHeight) || 19;
+  ed.scrollTop = Math.max(0, (lineNo - 4) * lh);
+}
+
+function setDirective(text, kw, newLine) {
+  const lines = text.split("\n");
+  const re = new RegExp(`^\\s*${kw}\\b`, "i");
+  const i = lines.findIndex((l) => re.test(l));
+  if (i >= 0) lines[i] = newLine;
+  else {
+    let t = -1;
+    lines.forEach((l, k) => {
+      if (/^\s*(title|board)\b/i.test(l)) t = k;
+    });
+    lines.splice(t + 1, 0, newLine);
+  }
+  return lines.join("\n");
+}
+
+function settingsFromText() {
+  const d = parseDesign($("editor").value);
+  $("set-w").value = d.board.w;
+  $("set-h").value = d.board.h;
+  $("set-width").value = round(d.rules.widthMil);
+  $("set-clear").value = round(d.rules.clearanceMil);
+  $("set-gap").value = round(d.rules.gapMm);
+  $("set-single").checked = d.rules.singleSided;
+}
+
+function settingsToText() {
+  let t = $("editor").value;
+  const w = parseFloat($("set-w").value) || 70;
+  const h = parseFloat($("set-h").value) || 50;
+  t = setDirective(t, "board", `board ${w}x${h}`);
+  const r = [`width=${parseFloat($("set-width").value) || SCHOOL_RULES.widthMil}mil`,
+    `clearance=${parseFloat($("set-clear").value) || SCHOOL_RULES.clearanceMil}mil`];
+  const gap = parseFloat($("set-gap").value);
+  if (Number.isFinite(gap) && gap !== SCHOOL_RULES.gapMm) r.push(`gap=${gap}mm`);
+  if (!$("set-single").checked) r.push("sides=2");
+  t = setDirective(t, "rules", `rules ${r.join(" ")}`);
+  $("editor").value = t;
+  saveText();
+}
+
+function round(v) {
+  return Math.round(v * 100) / 100;
+}
+
+// ----------------------------------------------------------------------------- generate
+function showMessages(list) {
+  const ul = $("messages");
+  ul.innerHTML = "";
+  for (const m of list) {
+    const li = document.createElement("li");
+    li.className = m.cls;
+    li.innerHTML = (m.line ? `<span class="ln">ř. ${m.line}</span>` : "") + esc(m.msg);
+    if (m.line) li.onclick = () => selectLine(m.line);
+    ul.appendChild(li);
+  }
+}
+
+function generateNow() {
+  saveText();
+  if (!state.libraries.length) {
+    showMessages([{ cls: "err", msg: "Nejdřív nahraj knihovnu (.lbr z Fusionu) – nebo klikni na Ukázka." }]);
+    return;
+  }
+  let res;
+  try {
+    res = generate($("editor").value, state.libraries);
+  } catch (e) {
+    console.error(e);
+    showMessages([{ cls: "err", msg: `Chyba generátoru: ${e.message}` }]);
+    return;
+  }
+  state.result = res.ok ? res : null;
+  const msgs = [
+    ...res.errors.map((e) => ({ cls: "err", line: e.line, msg: e.msg })),
+    ...res.warnings.map((w) => ({ cls: "warn", line: w.line, msg: w.msg })),
+  ];
+  if (res.ok) {
+    const r = res.design.resolved;
+    msgs.unshift({ cls: "ok", msg: `Hotovo: ${r.parts.length} součástek, ${r.nets.length} sítí – stáhni soubory vpravo.` });
+  }
+  showMessages(msgs);
+  for (const id of ["dl-zip", "dl-sch", "dl-brd", "dl-bom"]) $(id).disabled = !res.ok;
+  if (!res.ok) return;
+  settingsFromText();
+  $("board-view").className = "view";
+  $("board-view").innerHTML = boardSvg(res);
+  $("sch-view").className = "view";
+  $("sch-view").innerHTML = schematicSvg(res);
+  renderBom(res.bom);
+  const total = res.airwires.reduce((s, a) => s + a.len, 0);
+  $("stats").textContent = `${res.design.board.w} × ${res.design.board.h} mm · spoje (vzdušně) ${Math.round(total)} mm`;
+}
+
+function renderBom(rows) {
+  const v = $("bom-view");
+  v.className = "view";
+  v.innerHTML = `<table class="bom"><thead><tr><th>#</th><th>Označení</th><th>Ks</th><th>Hodnota</th><th>Součástka</th><th>Pouzdro</th><th>Knihovna</th></tr></thead><tbody>${rows
+    .map((r) => `<tr><td>${r.item}</td><td>${esc(r.refs.join(", "))}</td><td>${r.qty}</td><td>${esc(r.value)}</td><td>${esc(r.deviceset)}</td><td>${esc(r.package)}</td><td>${esc(r.library)}</td></tr>`)
+    .join("")}</tbody></table>`;
+}
+
+function download(name, data, mime) {
+  const blob = data instanceof Uint8Array ? new Blob([data], { type: mime }) : new Blob([data], { type: mime });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(a.href);
+    a.remove();
+  }, 1000);
+}
+
+const FUSION_STEPS = `Postup ve Fusion
+================
+1. File > Upload > Select Files: vyber .sch i .brd NAJEDNOU, nech zaškrtnuté
+   "Create Electronics Design" a dej Upload. Schéma a deska zůstanou propojené.
+2. Otevři desku: součástky jsou rozmístěné, spoje jsou zatím vzdušné (airwires).
+   Pravidla školy (šířka spojů a izolační mezera) jsou už v desce – DRC je použije.
+3. Spoje: ručně ve vrstvě Bottom. Autorouter: Top = N/A, Bottom = *.
+   Propojky kresli rovně ve vrstvě Top, nikdy ne do díry jiné součástky.
+4. DRC, pak tisk: Print > PDF, Mirror ano, Black ano, Solid ano, Caption ne,
+   Portrait, zarovnání Top-left, okraj Left 10 mm a Top 10 mm.
+`;
+
+function downloadAll() {
+  const r = state.result;
+  if (!r) return;
+  const zip = makeZip([
+    { name: `${r.name}.sch`, data: r.sch },
+    { name: `${r.name}.brd`, data: r.brd },
+    { name: `${r.name}_rozpiska.csv`, data: r.bomCsv },
+    { name: `${r.name}_zapojeni.txt`, data: $("editor").value },
+    { name: "postup_ve_fusion.txt", data: FUSION_STEPS },
+  ]);
+  download(`${r.name}.zip`, zip, "application/zip");
+}
+
+// ----------------------------------------------------------------------------- AI
+async function copyPrompt() {
+  if (!state.libraries.length) {
+    showMessages([{ cls: "err", msg: "Prompt potřebuje katalog – nejdřív nahraj své knihovny." }]);
+    return;
+  }
+  const p = buildPrompt(state.libraries, { notes: $("ai-notes").value.trim() });
+  try {
+    await navigator.clipboard.writeText(p);
+    $("ai-status").textContent = `Prompt zkopírován (${Math.round(p.length / 1000)} tis. znaků). Vlož ho do Claude a přilož PDF.`;
+  } catch {
+    download("prompt_pro_claude.txt", p, "text/plain;charset=utf-8");
+    $("ai-status").textContent = "Schránka není dostupná – prompt se stáhl jako soubor.";
+  }
+}
+
+async function runAi() {
+  const key = $("ai-key").value.trim();
+  if (!key) {
+    $("ai-status").textContent = "Zadej API klíč (nebo použij variantu A bez klíče).";
+    return;
+  }
+  if (!state.libraries.length) {
+    $("ai-status").textContent = "Nejdřív nahraj své knihovny – Claude smí použít jen ty součástky.";
+    return;
+  }
+  setSetting("apikey", $("ai-remember").checked ? key : null);
+  const f = $("ai-file").files[0];
+  const file = f ? { name: f.name, type: f.type, bytes: new Uint8Array(await f.arrayBuffer()) } : null;
+  const prompt = buildPrompt(state.libraries, { notes: $("ai-notes").value.trim() });
+  $("btn-ai").disabled = true;
+  $("ai-status").textContent = "Claude čte zadání a navrhuje zapojení… (obvykle 1–3 minuty)";
+  try {
+    const reply = await askClaude({ apiKey: key, prompt, file });
+    $("editor").value = extractDescription(reply);
+    saveText();
+    $("ai-status").textContent = "Hotovo – zapojení je v editoru. Zkontroluj ho a dej Vygenerovat.";
+    generateNow();
+  } catch (e) {
+    $("ai-status").textContent = e.message;
+  } finally {
+    $("btn-ai").disabled = false;
+  }
+}
+
+// ----------------------------------------------------------------------------- help
+const HELP = `
+<h3>1. Knihovny z Fusionu</h3>
+<p>Aplikace kreslí jen součástkami, které máš v knihovnách ve Fusionu – stejná pouzdra, značky i 3D modely.</p>
+<ol>
+<li>Ve Fusionu otevři v Data Panelu knihovnu (dvojklik).</li>
+<li><b>File &gt; Export</b> a vyber formát <b>EAGLE</b> (soubor <code>.lbr</code>).</li>
+<li>Soubor přetáhni sem do pole <b>Knihovny</b>. Knihovny zůstanou uložené v tomto prohlížeči.</li>
+</ol>
+<p>Jde to i se schématem (<code>.sch</code>) – použijí se součástky, které v něm jsou.</p>
+<h3>2. Zapojení</h3>
+<p>Napiš ho ručně, poskládej z hledání vlevo, nebo ho nech napsat Clauda ze zadání (karta <b>AI návrh</b>).</p>
+<pre>title Blikač s NE555
+board 70x50                      # rozměr desky v mm
+rules width=40mil clearance=40mil
+part X1  SVORKA-2  9V edge       # edge = na okraj desky
+part R1  R-EU_:0207/10  1k       # součástka:pouzdro hodnota
+part IO1 NE555:DIL8
+net VCC: X1.1 R1.1 IO1.VCC IO1.RES
+net GND: X1.2 IO1.GND</pre>
+<p>Pin piš jménem (<code>IO1.VCC</code>) nebo číslem plošky (<code>IO1.8</code>). U součástky s více hradly <code>IC1.A.OUT</code>.
+Napájecí piny (např. GND, VCC u logiky) se připojí k síti stejného jména samy.</p>
+<h3>3. Fusion</h3>
+<ol>
+<li>Stáhni <b>vše (.zip)</b> a rozbal.</li>
+<li>Ve Fusionu <b>File &gt; Upload</b>, vyber <code>.sch</code> i <code>.brd</code> najednou a nech zaškrtnuté <b>Create Electronics Design</b>.</li>
+<li>Deska má rozmístěné součástky, vzdušné spoje a pravidla školy (40 mil). Spoje veď ve vrstvě <b>Bottom</b>; autorouter: Top = N/A, Bottom = *. Propojky rovně ve vrstvě Top.</li>
+<li>DRC, pak tisk: Print &gt; PDF, Mirror, Black, Solid, bez Caption, Portrait, Top-left, okraj 10 mm vlevo a nahoře.</li>
+</ol>
+<h3>Rozpiska</h3>
+<p>Karta <b>Rozpiska</b> a soubor <code>_rozpiska.csv</code> (otevře se v Excelu).</p>`;
+
+// ----------------------------------------------------------------------------- init
+function initTabs() {
+  for (const b of document.querySelectorAll(".tabs button")) {
+    b.onclick = () => {
+      for (const x of document.querySelectorAll(".tabs button")) x.classList.toggle("active", x === b);
+      for (const body of document.querySelectorAll(".tab-body")) body.hidden = body.dataset.body !== b.dataset.tab;
+    };
+  }
+}
+
+function showTab(name) {
+  document.querySelector(`.tabs button[data-tab="${name}"]`).click();
+}
+
+function loadExample() {
+  addLibraryFile(EXAMPLE_LIB_NAME, EXAMPLE_LIB);
+  rebuildLibraries();
+  $("editor").value = EXAMPLE_TEXT;
+  settingsFromText();
+  generateNow();
+  showTab("board");
+}
+
+async function init() {
+  initTabs();
+  $("help-view").innerHTML = HELP;
+  $("ai-model").textContent = MODEL;
+  $("editor").value = getSetting("text", "") || "";
+  const key = getSetting("apikey");
+  if (key) {
+    $("ai-key").value = key;
+    $("ai-remember").checked = true;
+  }
+  settingsFromText();
+  for (const s of await listStoredLibs()) {
+    try {
+      addLibraryFile(s.fileName, s.text, false);
+    } catch (e) {
+      console.warn(s.fileName, e);
+    }
+  }
+  rebuildLibraries();
+
+  const drop = $("drop");
+  drop.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    drop.classList.add("over");
+  });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (e) => {
+    e.preventDefault();
+    drop.classList.remove("over");
+    onFiles([...e.dataTransfer.files]);
+  });
+  drop.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") $("file-libs").click();
+  });
+  $("file-libs").addEventListener("change", (e) => {
+    const files = [...e.target.files]; // the FileList is live – copy before resetting the input
+    e.target.value = "";
+    onFiles(files);
+  });
+  $("search").addEventListener("input", renderResults);
+  $("editor").addEventListener("input", saveText);
+  $("editor").addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault();
+      generateNow();
+    }
+  });
+  for (const id of ["set-w", "set-h", "set-width", "set-clear", "set-gap", "set-single"]) $(id).addEventListener("change", settingsToText);
+  $("btn-generate").onclick = generateNow;
+  $("btn-example").onclick = loadExample;
+  $("btn-help").onclick = () => showTab("help");
+  $("dl-zip").onclick = downloadAll;
+  $("dl-sch").onclick = () => state.result && download(`${state.result.name}.sch`, state.result.sch, "application/xml");
+  $("dl-brd").onclick = () => state.result && download(`${state.result.name}.brd`, state.result.brd, "application/xml");
+  $("dl-bom").onclick = () => state.result && download(`${state.result.name}_rozpiska.csv`, state.result.bomCsv, "text/csv;charset=utf-8");
+  $("btn-copy-prompt").onclick = copyPrompt;
+  $("btn-ai").onclick = runAi;
+  if (!state.files.size) showTab("help");
+  else if ($("editor").value.trim()) generateNow();
+}
+
+init();
+
+return {  };
+})();
+})();
+</script>
+</body>
+</html>
