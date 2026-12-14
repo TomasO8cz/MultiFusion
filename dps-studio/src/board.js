@@ -75,16 +75,28 @@ function autorouter(rules) {
   ]);
 }
 
-/** Build the .brd XML text. placements: {PART: {x, y, rot}} */
-export function writeBoard(design, placements, texts = []) {
+/**
+ * Build the .brd XML text. placements: {PART: {x, y, rot}}
+ * extras: { texts: [{text, x, y, size, layer, rot, align}], dims: [{x1,y1,x2,y2,x3,y3,dtype}],
+ *           routing: { wires, jumpers, vias, width, viaDiameter, viaDrill } }
+ */
+export function writeBoard(design, placements, extras = {}) {
+  const texts = extras.texts || [];
+  const routing = extras.routing || null;
   const { parts, nets } = design.resolved;
   const boardParts = parts.filter((p) => p.pkg);
   const names = libraryNames(parts); // same names as the schematic
   const { w, h } = design.board;
   const outline = [[0, 0, w, 0], [w, 0, w, h], [w, h, 0, h], [0, h, 0, 0]].map(([x1, y1, x2, y2]) =>
     el("wire", { x1: fmt(x1), y1: fmt(y1), x2: fmt(x2), y2: fmt(y2), width: 0, layer: 20 }));
+  for (const d of extras.dims || []) {
+    outline.push(el("dimension", {
+      x1: fmt(d.x1), y1: fmt(d.y1), x2: fmt(d.x2), y2: fmt(d.y2), x3: fmt(d.x3), y3: fmt(d.y3),
+      textsize: d.textsize || 1.778, layer: d.layer || 20, dtype: d.dtype || undefined,
+    }));
+  }
   for (const t of texts) {
-    outline.push(el("text", { x: fmt(t.x), y: fmt(t.y), size: t.size || 1.778, layer: t.layer || 21, rot: t.rot || undefined }, [{ text: t.text }]));
+    outline.push(el("text", { x: fmt(t.x), y: fmt(t.y), size: t.size || 1.778, layer: t.layer || 21, ratio: t.ratio || undefined, rot: t.rot || undefined, align: t.align || undefined }, [{ text: t.text }]));
   }
   const elements = boardParts.map((p) => {
     const pl = placements[p.name] || { x: 0, y: 0, rot: "R0" };
@@ -115,6 +127,14 @@ export function writeBoard(design, placements, texts = []) {
         if (seen.has(k)) continue;
         seen.add(k);
         refs.push(el("contactref", { element: c.part.name, pad }));
+      }
+    }
+    if (routing) {
+      const w = fmt(routing.width);
+      for (const x of routing.wires) if (x.net === n.name) refs.push(el("wire", { x1: fmt(x.a[0]), y1: fmt(x.a[1]), x2: fmt(x.b[0]), y2: fmt(x.b[1]), width: w, layer: 16 }));
+      for (const x of routing.jumpers) if (x.net === n.name) refs.push(el("wire", { x1: fmt(x.a[0]), y1: fmt(x.a[1]), x2: fmt(x.b[0]), y2: fmt(x.b[1]), width: w, layer: 1 }));
+      for (const v of routing.vias) {
+        if (v.net === n.name) refs.push(el("via", { x: fmt(v.x), y: fmt(v.y), extent: "1-16", drill: fmt(routing.viaDrill), diameter: fmt(routing.viaDiameter) }));
       }
     }
     if (refs.length) signals.push(el("signal", { name: n.name, class: 0 }, refs));

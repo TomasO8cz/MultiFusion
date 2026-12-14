@@ -3,6 +3,7 @@
 // Text format (one statement per line, # starts a comment):
 //
 //   title Tester NE555 a NE556
+//   author Novak_ME3A                   # name + class, printed on the board like the school wants
 //   board 70x50                         # board size in mm (school max size)
 //   rules width=40mil clearance=40mil   # optional, school defaults otherwise
 //   part R1  R-EU_:0207/10  1k          # part <NAME> <deviceset>[:<device or package>] [value] [lib=..] [tech=..] [at=x,y,R90] [edge]
@@ -58,6 +59,7 @@ function parseLength(v, unitDefault) {
 export function parseDesign(text) {
   const d = {
     title: "",
+    author: "", // "Příjmení_TŘÍDA" – written on the board (copper side) and the schematic
     board: { w: 70, h: 50, explicit: false },
     rules: { ...SCHOOL_RULES },
     parts: [],
@@ -76,6 +78,8 @@ export function parseDesign(text) {
     try {
       if (kw === "title" || kw === "název" || kw === "nazev") {
         d.title = rest.replace(/^"(.*)"$/, "$1");
+      } else if (/^(author|autor|jmeno|jméno|podpis)$/.test(kw)) {
+        d.author = rest.replace(/^"(.*)"$/, "$1");
       } else if (kw === "board" || kw === "deska") {
         const m = /^([0-9.,]+)\s*[x×*]\s*([0-9.,]+)\s*(mm)?$/i.exec(rest);
         if (!m) throw new Error('rozměr desky zapiš jako "board 70x50"');
@@ -113,7 +117,7 @@ export function parseDesign(text) {
         }
         for (const t of tokenize(m[2])) net.refs.push({ ref: t, line });
       } else {
-        throw new Error(`neznámý příkaz "${kw}" (povolené: title, board, rules, part, net)`);
+        throw new Error(`neznámý příkaz "${kw}" (povolené: title, author, board, rules, part, net)`);
       }
     } catch (e) {
       d.errors.push({ line, msg: e.message });
@@ -301,18 +305,15 @@ export function resolvePart(p, libraries, warnings = []) {
   const pkg = device.package ? ds.lib.packages.get(device.package) : null;
   if (device.package && !pkg) throw new Error(`${p.name}: knihovna neobsahuje pouzdro ${device.package}`);
   let value = p.value;
-  if (!ds.uservalue) {
-    const full = ds.fullName(device.name, technology);
-    if (value && value !== full) warnings.push({ line: p.line, msg: `${p.name}: "${ds.name}" nemá volitelnou hodnotu – hodnota bude ${full}` });
-    value = full;
-  } else if (!value) {
-    value = ds.fullName(device.name, technology);
-  }
+  // A part without a user value still accepts an explicit one (Fusion asks "change anyway?",
+  // the school designs do it, e.g. a zener "BZX85/10V"); the value is then written explicitly.
+  const valueForced = !ds.uservalue && !!value && value !== ds.fullName(device.name, technology);
+  if (!value) value = ds.fullName(device.name, technology);
   for (const g of ds.gates) {
     if (!ds.lib.symbols.get(g.symbol)) throw new Error(`${p.name}: knihovna neobsahuje značku ${g.symbol}`);
   }
   const edge = p.edge || (!p.at && EDGE_PREFIXES.test(p.name.replace(/\d+$/, "")) && pkg && pkg.pads.size <= 6);
-  return { name: p.name, line: p.line, lib: ds.lib, ds, device, technology, value, pkg, at: p.at, edge };
+  return { name: p.name, line: p.line, lib: ds.lib, ds, device, technology, value, valueForced, pkg, at: p.at, edge };
 }
 
 /** Resolve "PART.PIN" / "PART.GATE.PIN" / "PART.PAD" to [{part, gate, pin}]. */

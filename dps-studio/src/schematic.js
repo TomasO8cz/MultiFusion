@@ -102,7 +102,7 @@ export function writeSchematic(design, layout = layoutSchematic(design.resolved)
       device: p.device.name,
       package3d_urn: p.pkg ? package3dUrn(p) : undefined,
       technology: p.technology || undefined,
-      value: p.ds.uservalue ? p.value : undefined,
+      value: p.ds.uservalue || p.valueForced ? p.value : undefined,
     }),
   );
   // EAGLE keeps device="" as an explicit attribute

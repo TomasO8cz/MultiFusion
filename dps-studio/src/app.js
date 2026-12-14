@@ -8,6 +8,7 @@ import { makeZip } from "./zip.js";
 import { buildPrompt, askClaude, extractDescription, MODEL } from "./ai.js";
 import { listStoredLibs, putStoredLib, deleteStoredLib, getSetting, setSetting } from "./store.js";
 import { EXAMPLE_LIB_NAME, EXAMPLE_LIB, EXAMPLE_TEXT } from "./examples.js";
+import { fusionArchiveXml } from "./unzip.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -38,11 +39,22 @@ async function onFiles(fileList) {
   const msgs = [];
   for (const f of fileList) {
     try {
-      const text = await f.text();
-      const r = addLibraryFile(f.name, text);
-      const n = r.libraries.reduce((s, l) => s + l.devicesets.size, 0);
-      msgs.push({ cls: "ok", msg: `${f.name}: ${r.libraries.length} knihoven, ${n} součástek` });
-      if (r.note) msgs.push({ cls: "warn", msg: r.note });
+      let docs;
+      if (/\.(f3z|fsch|fbrd|flbr|fprj)$/i.test(f.name)) {
+        // Fusion archive: take the EAGLE XML inside (a .sch carries symbols + packages, so prefer it)
+        const all = await fusionArchiveXml(new Uint8Array(await f.arrayBuffer()));
+        const good = all.filter((d) => /\.(sch|lbr)$/i.test(d.name));
+        docs = (good.length ? good : all).map((d, i, arr) => ({ name: arr.length > 1 ? `${f.name} (${i + 1})` : f.name, text: d.text }));
+        if (!docs.length) throw new Error("v archivu Fusionu není schéma ani knihovna");
+      } else {
+        docs = [{ name: f.name, text: await f.text() }];
+      }
+      for (const d of docs) {
+        const r = addLibraryFile(d.name, d.text);
+        const n = r.libraries.reduce((s, l) => s + l.devicesets.size, 0);
+        msgs.push({ cls: "ok", msg: `${d.name}: ${r.libraries.length} knihoven, ${n} součástek` });
+        if (r.note) msgs.push({ cls: "warn", msg: r.note });
+      }
     } catch (e) {
       msgs.push({ cls: "err", msg: `${f.name}: ${e.message}` });
     }
