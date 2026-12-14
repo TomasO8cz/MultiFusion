@@ -492,10 +492,18 @@ class GridRouter {
       const target = todo[bestK];
       todo = todo.filter((_, k) => k !== bestK);
       const epoch = ++ctx.epoch;
+      // cells of a pad a track may start/end in: legal ones; the centre cell only when the pad
+      // centre is on the grid (an off-grid centre snapped towards a neighbour would break clearance)
+      const padStart = (pi) => {
+        const [px, py] = padCenter(pi);
+        const cc = this.cell(px, py);
+        const onGrid = Math.hypot((cc % nx) * G - px, Math.floor(cc / nx) * G - py) < 0.05;
+        const cells = this.padCells[pi].filter((c) => !hardT(c) || (c === cc && onGrid));
+        return cells.length ? cells : [cc];
+      };
       for (const ti of treePads) {
-        const cc = this.cell(...padCenter(ti));
-        for (const c of this.padCells[ti]) {
-          if (c === cc || !hardT(c)) {
+        for (const c of padStart(ti)) {
+          {
             ctx.goalStamp[c] = epoch;
             ctx.goalOf[c] = ti;
           }
@@ -507,8 +515,7 @@ class GridRouter {
           ctx.goalOf[c] = -1;
         }
       }
-      const tc = this.cell(...padCenter(target));
-      const startCells = this.padCells[target].filter((c) => c === tc || !hardT(c));
+      const startCells = padStart(target);
       const path = this.astar(ni, startCells, epoch, ctx, hardT);
       if (!path) {
         if (this.debug) {
@@ -555,7 +562,19 @@ class GridRouter {
         const i1 = Math.round(s.b[0] / G);
         const j1 = Math.round(s.b[1] / G);
         const n = Math.max(Math.abs(i1 - i0), Math.abs(j1 - j0));
-        for (let t = 0; t <= n; t++) route.cellsJ.push((j0 + Math.sign(j1 - j0) * t) * nx + i0 + Math.sign(i1 - i0) * t);
+        // the jumper line plus its side neighbours: two bare wires must not cross or touch
+        const si = Math.sign(i1 - i0);
+        const sj = Math.sign(j1 - j0);
+        for (let t = 0; t <= n; t++) {
+          const ci = i0 + si * t;
+          const cj = j0 + sj * t;
+          route.cellsJ.push(cj * nx + ci);
+          for (const q of [-1, 1]) {
+            const ni2 = ci + q * Math.abs(sj);
+            const nj2 = cj + q * Math.abs(si);
+            if (ni2 >= 0 && nj2 >= 0 && ni2 < nx && nj2 < this.ny) route.cellsJ.push(nj2 * nx + ni2);
+          }
+        }
       }
       treePads.push(target);
     }
@@ -634,7 +653,8 @@ class GridRouter {
         }
       }
       // straight wire jumper on Top from this cell (vias on the 1.27 mm grid, 5.08 mm and longer)
-      if (!this.allowJumpers || !viaOk(c) || this.jStatic[c]) continue;
+      // (not right after another jumper: two wires in one via hole / an L-shaped wire)
+      if (!this.allowJumpers || hc >= 8 || !viaOk(c) || this.jStatic[c]) continue;
       if (ctx.hard && cntJ[c] > 0) continue;
       const vc = pres * cntV[c] * 4 * G;
       for (let m = 0; m < 4; m++) {
@@ -699,6 +719,21 @@ export function checkRouting(model, routing, rules, viaDiameter) {
   for (const p of model.pads) items.push({ net: p.net, s: p.shape, kind: "pad", part: p.part.name });
   for (const w of routing.wires) items.push({ net: w.net, s: { k: "seg", ax: w.a[0], ay: w.a[1], bx: w.b[0], by: w.b[1], r: hw }, kind: "wire" });
   for (const v of routing.vias) items.push({ net: v.net, s: { k: "rr", cx: v.x, cy: v.y, hx: viaDiameter / 2, hy: viaDiameter / 2, r: viaDiameter / 2 }, kind: "via" });
+  // a track that starts in the centre of its pad is as close to the neighbouring pad as the
+  // footprint itself allows (e.g. a 2 mm pitch capacitor): that is not a routing error
+  const ownPads = model.pads;
+  const atOwnPad = (W, P, d) => {
+    if (W.kind !== "wire") return false;
+    for (const [x, y] of [[W.s.ax, W.s.ay], [W.s.bx, W.s.by]]) {
+      const own = ownPads.find((p) => p.net === W.net && shapeDist(x, y, p.shape) <= 1e-6);
+      if (!own) continue;
+      const de = shapeShapeDist({ k: "seg", ax: x, ay: y, bx: x, by: y, r: W.s.r }, P.s);
+      if (de <= d + 0.01) return true;
+    }
+    return false;
+  };
+  const inherent = (A, B, d) =>
+    (A.kind === "pad" && atOwnPad(B, A, d)) || (B.kind === "pad" && atOwnPad(A, B, d)) || (atOwnPad(A, B, d) && atOwnPad(B, A, d));
   const errors = [];
   for (let a = 0; a < items.length; a++) {
     for (let b = a + 1; b < items.length; b++) {
@@ -707,7 +742,7 @@ export function checkRouting(model, routing, rules, viaDiameter) {
       if (A.kind === "pad" && B.kind === "pad") continue; // footprint geometry, not routing
       if (A.net === B.net && A.net >= 0) continue;
       const d = shapeShapeDist(A.s, B.s);
-      if (d < clr - 0.03) errors.push({ d, a: A, b: B });
+      if (d < clr - 0.03 && !inherent(A, B, d)) errors.push({ d, a: A, b: B });
     }
   }
   for (const it of items) {
@@ -716,10 +751,12 @@ export function checkRouting(model, routing, rules, viaDiameter) {
     const e = Math.min(x1, y1, model.W - x2, model.H - y2);
     if (e < clr - 0.03) errors.push({ d: e, a: it, b: { kind: "edge", net: -1 } });
   }
-  const jumpers = routing.jumpers.map((j) => ({ k: "seg", ax: j.a[0], ay: j.a[1], bx: j.b[0], by: j.b[1], r: hw }));
+  const jumpers = routing.jumpers.map((j) => ({ net: j.net, s: { k: "seg", ax: j.a[0], ay: j.a[1], bx: j.b[0], by: j.b[1], r: 0.3 } }));
   for (let a = 0; a < jumpers.length; a++) {
     for (let b = a + 1; b < jumpers.length; b++) {
-      if (shapeShapeDist(jumpers[a], jumpers[b]) < 0.3) errors.push({ d: 0, a: { kind: "jumper" }, b: { kind: "jumper" } });
+      if (jumpers[a].net === jumpers[b].net) continue;
+      const d = shapeShapeDist(jumpers[a].s, jumpers[b].s);
+      if (d < 0.3) errors.push({ d, a: { kind: "jumper", net: jumpers[a].net }, b: { kind: "jumper", net: jumpers[b].net } });
     }
   }
   return errors;
@@ -780,7 +817,12 @@ export function routeDesign(design, placements, rules, opts = {}) {
     if (best.unrouted === 0 && best.jumpers.length === 0) break;
     if (Date.now() - t0 > o.timeMs) break;
   }
-  const drc = checkRouting(model, best, rules, o.viaDiameter);
+  const what = (x) => {
+    const kind = { pad: "ploška", wire: "spoj", via: "průchod", edge: "okraj desky", jumper: "propojka" }[x.kind] || x.kind;
+    const net = x.net >= 0 ? ` ${model.nets[x.net].name}` : "";
+    return `${kind}${x.part ? " " + x.part : ""}${net}`;
+  };
+  const drc = checkRouting(model, best, rules, o.viaDiameter).map((e) => `${what(e.a)} ↔ ${what(e.b)}: mezera ${Math.max(0, e.d).toFixed(2)} mm`);
   return {
     wires: best.wires.map((w) => ({ ...w, net: model.nets[w.net].name })),
     jumpers: best.jumpers.map((w) => ({ ...w, net: model.nets[w.net].name })),

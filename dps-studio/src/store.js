@@ -25,11 +25,32 @@ async function tx(mode, fn) {
   });
 }
 
+const TEMPLATE_KEY = "\u0000template.f3z";
+
 export async function listStoredLibs() {
   try {
-    return (await tx("readonly", (st) => st.getAll())) || [];
+    return ((await tx("readonly", (st) => st.getAll())) || []).filter((x) => x.fileName !== TEMPLATE_KEY);
   } catch {
     return [];
+  }
+}
+
+/** The user's own .f3z used as the template for .f3z output (bytes stay in this browser). */
+export async function putTemplate(name, bytes) {
+  try {
+    await tx("readwrite", (st) => st.put({ fileName: TEMPLATE_KEY, name, bytes, added: Date.now() }));
+  } catch {
+    /* session only */
+  }
+}
+
+export async function getTemplate() {
+  try {
+    const all = (await tx("readonly", (st) => st.getAll())) || [];
+    const t = all.find((x) => x.fileName === TEMPLATE_KEY);
+    return t ? { name: t.name, bytes: new Uint8Array(t.bytes) } : null;
+  } catch {
+    return null;
   }
 }
 

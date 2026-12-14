@@ -6,7 +6,7 @@ export class ZipError extends Error {}
 const u16 = (b, o) => b[o] | (b[o + 1] << 8);
 const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
 
-/** List entries: [{ name, method, offset, csize, size }]. */
+/** List entries: [{ name, method, crc, local, csize, size }]. */
 export function zipEntries(bytes) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   let eocd = -1;
@@ -24,6 +24,7 @@ export function zipEntries(bytes) {
   for (let i = 0; i < count; i++) {
     if (u32(b, p) !== 0x02014b50) throw new ZipError("poškozený ZIP (centrální adresář)");
     const method = u16(b, p + 10);
+    const crc = u32(b, p + 16);
     const csize = u32(b, p + 20);
     const size = u32(b, p + 24);
     const nlen = u16(b, p + 28);
@@ -31,19 +32,24 @@ export function zipEntries(bytes) {
     const clen = u16(b, p + 32);
     const local = u32(b, p + 42);
     const name = dec.decode(b.subarray(p + 46, p + 46 + nlen));
-    out.push({ name, method, local, csize, size });
+    out.push({ name, method, crc, local, csize, size });
     p += 46 + nlen + xlen + clen;
   }
   return out;
 }
 
-/** Read one entry's bytes. */
-export async function zipRead(bytes, entry) {
+/** An entry's stored (possibly compressed) bytes, as they are in the archive. */
+export function zipRaw(bytes, entry) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const p = entry.local;
   if (u32(b, p) !== 0x04034b50) throw new ZipError("poškozený ZIP (lokální hlavička)");
   const start = p + 30 + u16(b, p + 26) + u16(b, p + 28);
-  const data = b.subarray(start, start + entry.csize);
+  return b.subarray(start, start + entry.csize);
+}
+
+/** Read one entry's bytes. */
+export async function zipRead(bytes, entry) {
+  const data = zipRaw(bytes, entry);
   if (entry.method === 0) return data.slice();
   if (entry.method !== 8) throw new ZipError(`nepodporovaná komprese ZIP (${entry.method})`);
   if (typeof DecompressionStream === "undefined") throw new ZipError("prohlížeč neumí rozbalit ZIP (chybí DecompressionStream)");

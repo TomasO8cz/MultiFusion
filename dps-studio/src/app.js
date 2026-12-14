@@ -2,13 +2,15 @@
 
 import { loadLibraryFile, buildCatalog, searchCatalog } from "./library.js";
 import { parseDesign, nextPartName, SCHOOL_RULES } from "./design.js";
-import { generate } from "./generate.js";
-import { boardSvg, schematicSvg } from "./preview.js";
+import { generateSteps } from "./generate.js";
+import { routedBoardSvg, schematicSvg } from "./preview.js";
 import { makeZip } from "./zip.js";
 import { buildPrompt, askClaude, extractDescription, MODEL } from "./ai.js";
-import { listStoredLibs, putStoredLib, deleteStoredLib, getSetting, setSetting } from "./store.js";
+import { listStoredLibs, putStoredLib, deleteStoredLib, getSetting, setSetting, putTemplate, getTemplate } from "./store.js";
 import { EXAMPLE_LIB_NAME, EXAMPLE_LIB, EXAMPLE_TEXT } from "./examples.js";
 import { fusionArchiveXml } from "./unzip.js";
+import { copperPdf, assemblyPdf, schematicPdf, PDF_NAMES } from "./pdf.js";
+import { buildF3z, inspectF3z } from "./f3z.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -18,6 +20,8 @@ const state = {
   libraries: [],
   catalog: [],
   result: null,
+  template: null, // {name, bytes}: the user's own .f3z, used as the shell of the .f3z output
+  busy: false,
 };
 
 // ----------------------------------------------------------------------------- libraries
@@ -42,7 +46,21 @@ async function onFiles(fileList) {
       let docs;
       if (/\.(f3z|fsch|fbrd|flbr|fprj)$/i.test(f.name)) {
         // Fusion archive: take the EAGLE XML inside (a .sch carries symbols + packages, so prefer it)
-        const all = await fusionArchiveXml(new Uint8Array(await f.arrayBuffer()));
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        if (/\.f3z$/i.test(f.name)) {
+          try {
+            const info = await inspectF3z(bytes);
+            if (info.ok) {
+              state.template = { name: f.name, bytes };
+              await putTemplate(f.name, bytes);
+              renderTemplate();
+              msgs.push({ cls: "ok", msg: `${f.name}: použije se i jako šablona pro výstup .f3z` });
+            }
+          } catch {
+            // not an electronics project – libraries only
+          }
+        }
+        const all = await fusionArchiveXml(bytes);
         const good = all.filter((d) => /\.(sch|lbr)$/i.test(d.name));
         docs = (good.length ? good : all).map((d, i, arr) => ({ name: arr.length > 1 ? `${f.name} (${i + 1})` : f.name, text: d.text }));
         if (!docs.length) throw new Error("v archivu Fusionu není schéma ani knihovna");
@@ -61,6 +79,13 @@ async function onFiles(fileList) {
   }
   rebuildLibraries();
   showMessages(msgs);
+}
+
+function renderTemplate() {
+  const el = $("tpl-status");
+  el.innerHTML = state.template
+    ? `Šablona pro .f3z: <b>${esc(state.template.name)}</b> (tvůj projekt, zůstává jen v prohlížeči)`
+    : "Pro výstup <b>.f3z</b> přetáhni sem jakýkoli svůj elektronický projekt <b>.f3z</b> z Fusionu (poslouží jako šablona). Bez něj stáhneš .sch + .brd.";
 }
 
 function renderLibs() {
@@ -195,6 +220,7 @@ function settingsFromText() {
   $("set-clear").value = round(d.rules.clearanceMil);
   $("set-gap").value = round(d.rules.gapMm);
   $("set-single").checked = d.rules.singleSided;
+  $("set-author").value = d.author || "";
 }
 
 function settingsToText() {
@@ -208,6 +234,9 @@ function settingsToText() {
   if (Number.isFinite(gap) && gap !== SCHOOL_RULES.gapMm) r.push(`gap=${gap}mm`);
   if (!$("set-single").checked) r.push("sides=2");
   t = setDirective(t, "rules", `rules ${r.join(" ")}`);
+  const author = $("set-author").value.trim().replace(/\s+/g, "_");
+  if (author) t = setDirective(t, "author", `author ${author}`);
+  else t = t.split("\n").filter((l) => !/^\s*author\b/i.test(l)).join("\n");
   $("editor").value = t;
   saveText();
 }
@@ -229,19 +258,38 @@ function showMessages(list) {
   }
 }
 
-function generateNow() {
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+async function generateNow() {
   saveText();
+  if (state.busy) return;
   if (!state.libraries.length) {
-    showMessages([{ cls: "err", msg: "Nejdřív nahraj knihovnu (.lbr z Fusionu) – nebo klikni na Ukázka." }]);
+    showMessages([{ cls: "err", msg: "Nejdřív nahraj knihovnu (.f3z nebo .lbr z Fusionu) – nebo klikni na Ukázka." }]);
     return;
   }
+  state.busy = true;
+  $("btn-generate").disabled = true;
+  const t0 = Date.now();
   let res;
   try {
-    res = generate($("editor").value, state.libraries);
+    const it = generateSteps($("editor").value, state.libraries);
+    for (;;) {
+      const step = it.next();
+      if (step.done) {
+        res = step.value;
+        break;
+      }
+      showMessages([{ cls: "busy", msg: step.value }]);
+      await tick();
+      await tick();
+    }
   } catch (e) {
     console.error(e);
     showMessages([{ cls: "err", msg: `Chyba generátoru: ${e.message}` }]);
     return;
+  } finally {
+    state.busy = false;
+    $("btn-generate").disabled = false;
   }
   state.result = res.ok ? res : null;
   const msgs = [
@@ -250,19 +298,21 @@ function generateNow() {
   ];
   if (res.ok) {
     const r = res.design.resolved;
-    msgs.unshift({ cls: "ok", msg: `Hotovo: ${r.parts.length} součástek, ${r.nets.length} sítí – stáhni soubory vpravo.` });
+    const rt = res.routing;
+    const routed = rt && !rt.unrouted ? "všechny spoje propojené" : rt ? `${rt.unrouted} spojů zbývá dotáhnout` : "";
+    msgs.unshift({ cls: "ok", msg: `Hotovo za ${((Date.now() - t0) / 1000).toFixed(1)} s: ${r.parts.length} součástek, ${r.nets.length} sítí, ${routed}. Stáhni soubory vpravo.` });
   }
   showMessages(msgs);
-  for (const id of ["dl-zip", "dl-sch", "dl-brd", "dl-bom"]) $(id).disabled = !res.ok;
+  for (const id of ["dl-zip", "dl-sch", "dl-brd", "dl-bom", "dl-f3z", "dl-pdf-sch", "dl-pdf-cu", "dl-pdf-as"]) $(id).disabled = !res.ok;
   if (!res.ok) return;
   settingsFromText();
   $("board-view").className = "view";
-  $("board-view").innerHTML = boardSvg(res);
+  $("board-view").innerHTML = routedBoardSvg(res.brd, res.missing);
   $("sch-view").className = "view";
   $("sch-view").innerHTML = schematicSvg(res);
   renderBom(res.bom);
-  const total = res.airwires.reduce((s, a) => s + a.len, 0);
-  $("stats").textContent = `${res.design.board.w} × ${res.design.board.h} mm · spoje (vzdušně) ${Math.round(total)} mm`;
+  const rt = res.routing;
+  $("stats").textContent = `${res.design.board.w} × ${res.design.board.h} mm` + (rt ? ` · spoje ${Math.round(rt.length)} mm · propojky ${rt.jumpers.length}` : "");
 }
 
 function renderBom(rows) {
@@ -288,27 +338,95 @@ function download(name, data, mime) {
 
 const FUSION_STEPS = `Postup ve Fusion
 ================
-1. File > Upload > Select Files: vyber .sch i .brd NAJEDNOU, nech zaškrtnuté
-   "Create Electronics Design" a dej Upload. Schéma a deska zůstanou propojené.
-2. Otevři desku: součástky jsou rozmístěné, spoje jsou zatím vzdušné (airwires).
-   Pravidla školy (šířka spojů a izolační mezera) jsou už v desce – DRC je použije.
-3. Spoje: ručně ve vrstvě Bottom. Autorouter: Top = N/A, Bottom = *.
-   Propojky kresli rovně ve vrstvě Top, nikdy ne do díry jiné součástky.
-4. DRC, pak tisk: Print > PDF, Mirror ano, Black ano, Solid ano, Caption ne,
-   Portrait, zarovnání Top-left, okraj Left 10 mm a Top 10 mm.
+A) Projekt .f3z (doporučeno)
+1. Ve Fusionu otevři Data Panel > Upload (nebo File > Open > Open from my computer)
+   a vyber soubor .f3z. Vznikne elektronický návrh se schématem i deskou.
+2. Otevři desku. Součástky jsou rozmístěné a propojené ve vrstvě Bottom,
+   drátové propojky jsou rovné spoje ve vrstvě Top. Co aplikace nepropojila,
+   zůstalo jako vzdušné čáry (airwires) – dotáhni je ručně.
+3. Spusť DRC (pravidla školy 40 mil jsou v desce). 3D model desky aktualizuj
+   tlačítkem Push to 3D PCB.
+
+B) Když .f3z nejde otevřít: File > Upload, vyber .sch i .brd NAJEDNOU
+   a nech zaškrtnuté "Create Electronics Design".
+
+PDF k odevzdání (Schéma, Plošný spoj, Osazovák) jsou už v balíčku.
+Pokud upravíš desku ve Fusionu, vytiskni je znovu: Print > PDF,
+plošný spoj jen vrstvy 16, 17, 18, 20, měřítko 1, Mirror, Black, Solid.
 `;
 
-function downloadAll() {
+function prettyName(r) {
+  const t = String(r.design.title || r.name).replace(/[\\/:*?"<>|]+/g, "_").replace(/\s+/g, " ").trim();
+  return t || r.name;
+}
+
+function printOpts() {
+  return {
+    mirror: $("pr-mirror").checked,
+    caption: $("pr-caption").checked,
+    align: $("pr-align").value,
+  };
+}
+
+function pdfs(r) {
+  const o = printOpts();
+  const base = prettyName(r);
+  return {
+    schema: schematicPdf(r.sch, { caption: o.caption, label: `${base}.sch` }),
+    copper: copperPdf(r.brd, { mirror: o.mirror, caption: o.caption, align: o.align, label: `${base}.brd` }),
+    assembly: assemblyPdf(r.brd, { caption: o.caption, align: o.align, label: `${base}.brd` }),
+  };
+}
+
+async function makeF3z(r) {
+  if (!state.template) return null;
+  return buildF3z(state.template.bytes, { sch: r.sch, brd: r.brd, title: prettyName(r) });
+}
+
+async function downloadF3z() {
   const r = state.result;
   if (!r) return;
-  const zip = makeZip([
+  if (!state.template) {
+    showMessages([{ cls: "warn", msg: "Pro .f3z potřebuju šablonu: přetáhni do pole Knihovny jakýkoli svůj elektronický projekt .f3z z Fusionu (třeba minulou úlohu). Zatím stahuji .sch + .brd." }]);
+    downloadAll();
+    return;
+  }
+  try {
+    download(`${prettyName(r)}.f3z`, await makeF3z(r), "application/octet-stream");
+  } catch (e) {
+    showMessages([{ cls: "err", msg: `.f3z se nepodařilo složit: ${e.message}` }]);
+  }
+}
+
+function downloadPdf(kind) {
+  const r = state.result;
+  if (!r) return;
+  download(PDF_NAMES[kind], pdfs(r)[kind], "application/pdf");
+}
+
+async function downloadAll() {
+  const r = state.result;
+  if (!r) return;
+  const base = prettyName(r);
+  const p = pdfs(r);
+  const files = [];
+  try {
+    const f3z = await makeF3z(r);
+    if (f3z) files.push({ name: `${base}.f3z`, data: f3z });
+  } catch (e) {
+    showMessages([{ cls: "err", msg: `.f3z se nepodařilo složit: ${e.message}` }]);
+  }
+  files.push(
+    { name: PDF_NAMES.schema, data: p.schema },
+    { name: PDF_NAMES.copper, data: p.copper },
+    { name: PDF_NAMES.assembly, data: p.assembly },
     { name: `${r.name}.sch`, data: r.sch },
     { name: `${r.name}.brd`, data: r.brd },
     { name: `${r.name}_rozpiska.csv`, data: r.bomCsv },
     { name: `${r.name}_zapojeni.txt`, data: $("editor").value },
     { name: "postup_ve_fusion.txt", data: FUSION_STEPS },
-  ]);
-  download(`${r.name}.zip`, zip, "application/zip");
+  );
+  download(`${base}.zip`, makeZip(files), "application/zip");
 }
 
 // ----------------------------------------------------------------------------- AI
@@ -359,34 +477,32 @@ async function runAi() {
 // ----------------------------------------------------------------------------- help
 const HELP = `
 <h3>1. Knihovny z Fusionu</h3>
-<p>Aplikace kreslí jen součástkami, které máš v knihovnách ve Fusionu – stejná pouzdra, značky i 3D modely.</p>
-<ol>
-<li>Ve Fusionu otevři v Data Panelu knihovnu (dvojklik).</li>
-<li><b>File &gt; Export</b> a vyber formát <b>EAGLE</b> (soubor <code>.lbr</code>).</li>
-<li>Soubor přetáhni sem do pole <b>Knihovny</b>. Knihovny zůstanou uložené v tomto prohlížeči.</li>
-</ol>
-<p>Jde to i se schématem (<code>.sch</code>) – použijí se součástky, které v něm jsou.</p>
+<p>Aplikace kreslí jen součástkami, které máš ve Fusionu – stejná pouzdra, značky i 3D modely.</p>
+<ul>
+<li><b>Nejrychleji:</b> přetáhni sem svůj projekt <code>.f3z</code> (ve Fusionu v Data Panelu pravým na návrh &gt; <b>Download</b> &gt; <code>.f3z</code>). Načtou se všechny knihovny, které v něm jsou, a projekt poslouží i jako šablona pro výstup <code>.f3z</code>.</li>
+<li>Nebo knihovnu: otevři ji ve Fusionu, <b>File &gt; Export</b> &gt; formát <b>EAGLE</b> (<code>.lbr</code>), a přetáhni sem.</li>
+</ul>
+<p>Knihovny i šablona zůstávají jen v tomto prohlížeči.</p>
 <h3>2. Zapojení</h3>
 <p>Napiš ho ručně, poskládej z hledání vlevo, nebo ho nech napsat Clauda ze zadání (karta <b>AI návrh</b>).</p>
 <pre>title Blikač s NE555
+author Novak_ME3A                # podpis na desku (jméno_třída)
 board 70x50                      # rozměr desky v mm
 rules width=40mil clearance=40mil
-part X1  SVORKA-2  9V edge       # edge = na okraj desky
-part R1  R-EU_:0207/10  1k       # součástka:pouzdro hodnota
+part X1  ARK500/2  9V edge       # edge = na okraj desky
+part R1  R:_10  1k               # součástka:pouzdro hodnota
 part IO1 NE555:DIL8
+part LED1 LED_5 RED at=10.16,45.72   # pevná poloha (mm), dostane kótu
 net VCC: X1.1 R1.1 IO1.VCC IO1.RES
 net GND: X1.2 IO1.GND</pre>
-<p>Pin piš jménem (<code>IO1.VCC</code>) nebo číslem plošky (<code>IO1.8</code>). U součástky s více hradly <code>IC1.A.OUT</code>.
-Napájecí piny (např. GND, VCC u logiky) se připojí k síti stejného jména samy.</p>
-<h3>3. Fusion</h3>
-<ol>
-<li>Stáhni <b>vše (.zip)</b> a rozbal.</li>
-<li>Ve Fusionu <b>File &gt; Upload</b>, vyber <code>.sch</code> i <code>.brd</code> najednou a nech zaškrtnuté <b>Create Electronics Design</b>.</li>
-<li>Deska má rozmístěné součástky, vzdušné spoje a pravidla školy (40 mil). Spoje veď ve vrstvě <b>Bottom</b>; autorouter: Top = N/A, Bottom = *. Propojky rovně ve vrstvě Top.</li>
-<li>DRC, pak tisk: Print &gt; PDF, Mirror, Black, Solid, bez Caption, Portrait, Top-left, okraj 10 mm vlevo a nahoře.</li>
-</ol>
-<h3>Rozpiska</h3>
-<p>Karta <b>Rozpiska</b> a soubor <code>_rozpiska.csv</code> (otevře se v Excelu).</p>`;
+<p>Pin piš jménem (<code>IO1.VCC</code>) nebo číslem plošky (<code>IO1.8</code>). U součástky s více hradly <code>IC1.A.OUT</code>.</p>
+<h3>3. Co dostaneš</h3>
+<ul>
+<li><b>Projekt .f3z</b> – schéma i deska v jednom, otevřeš ve Fusionu (Data Panel &gt; Upload). Deska je rozmístěná a propojená ve vrstvě Bottom, propojky rovně ve vrstvě Top, kóty a podpis ve vrstvě 20. Co se nepodařilo propojit, zůstane jako vzdušná čára (žlutě v náhledu) – dotáhni ručně.</li>
+<li><b>Schéma.pdf, Plošný spoj.pdf, Osazovák.pdf</b> – tři PDF k odevzdání (plošný spoj 1:1, zrcadlově, černě).</li>
+<li>Pro jistotu i <code>.sch</code> + <code>.brd</code> (Fusion: File &gt; Upload, oba najednou, „Create Electronics Design“) a rozpiska <code>.csv</code>.</li>
+</ul>
+<p>Pravidla školy: spoje a mezery 40 mil, jen vrstva Bottom, propojky rovné ve vrstvě Top a nikdy do díry jiné součástky. Návody k tisku a DRC: <a href="https://rozvrh.dilny.eu/" target="_blank" rel="noopener">rozvrh.dilny.eu</a>.</p>`;
 
 // ----------------------------------------------------------------------------- init
 function initTabs() {
@@ -407,8 +523,8 @@ function loadExample() {
   rebuildLibraries();
   $("editor").value = EXAMPLE_TEXT;
   settingsFromText();
-  generateNow();
   showTab("board");
+  generateNow();
 }
 
 async function init() {
@@ -430,6 +546,16 @@ async function init() {
     }
   }
   rebuildLibraries();
+  state.template = await getTemplate();
+  renderTemplate();
+  for (const [id, key] of [["pr-mirror", "mirror"], ["pr-caption", "caption"]]) {
+    const v = getSetting("print." + key);
+    if (v !== null) $(id).checked = v === "1";
+    $(id).addEventListener("change", () => setSetting("print." + key, $(id).checked ? "1" : "0"));
+  }
+  const al = getSetting("print.align");
+  if (al) $("pr-align").value = al;
+  $("pr-align").addEventListener("change", () => setSetting("print.align", $("pr-align").value));
 
   const drop = $("drop");
   drop.addEventListener("dragover", (e) => {
@@ -458,11 +584,15 @@ async function init() {
       generateNow();
     }
   });
-  for (const id of ["set-w", "set-h", "set-width", "set-clear", "set-gap", "set-single"]) $(id).addEventListener("change", settingsToText);
+  for (const id of ["set-w", "set-h", "set-width", "set-clear", "set-gap", "set-single", "set-author"]) $(id).addEventListener("change", settingsToText);
   $("btn-generate").onclick = generateNow;
   $("btn-example").onclick = loadExample;
   $("btn-help").onclick = () => showTab("help");
   $("dl-zip").onclick = downloadAll;
+  $("dl-f3z").onclick = downloadF3z;
+  $("dl-pdf-sch").onclick = () => downloadPdf("schema");
+  $("dl-pdf-cu").onclick = () => downloadPdf("copper");
+  $("dl-pdf-as").onclick = () => downloadPdf("assembly");
   $("dl-sch").onclick = () => state.result && download(`${state.result.name}.sch`, state.result.sch, "application/xml");
   $("dl-brd").onclick = () => state.result && download(`${state.result.name}.brd`, state.result.brd, "application/xml");
   $("dl-bom").onclick = () => state.result && download(`${state.result.name}_rozpiska.csv`, state.result.bomCsv, "text/csv;charset=utf-8");

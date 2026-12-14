@@ -17,6 +17,10 @@ export function loadLibraryFile(fileName, text) {
   if (root.name !== "eagle") throw new LibraryError(`${fileName}: není to soubor EAGLE/Fusion (kořen <${root.name}>)`);
   const drawing = kid(root, "drawing");
   if (!drawing) throw new LibraryError(`${fileName}: chybí <drawing>`);
+  // Fusion's own files use "extended layers" (Bottom = 304); the generated files use the classic
+  // numbering (Bottom = 16) that Fusion converts on import
+  const extended = kids(kid(drawing, "settings"), "setting").some((s) => s.attrs.extendedlayers === "yes");
+  if (extended) classicLayers(drawing);
   const base = fileName.replace(/^.*[\\/]/, "").replace(/\.(lbr|sch|brd|xml)$/i, "");
   const sourceLayers = kids(kid(drawing, "layers"), "layer");
   const lib = kid(drawing, "library");
@@ -38,6 +42,12 @@ export function loadLibraryFile(fileName, text) {
     };
   }
   throw new LibraryError(`${fileName}: neobsahuje knihovnu, schéma ani desku`);
+}
+
+function classicLayers(node) {
+  if (node.attrs && node.attrs.layer === "304") node.attrs.layer = "16";
+  if (node.attrs && typeof node.attrs.extent === "string") node.attrs.extent = node.attrs.extent.replace(/\b304\b/, "16");
+  for (const c of node.children || []) if (c && c.name) classicLayers(c);
 }
 
 export function stripHtml(s) {

@@ -16,7 +16,7 @@
     </div>
   </div>
   <nav class="top-actions">
-    <button id="btn-example" class="ghost" title="Nahraje ukázkovou knihovnu a zapojení testeru NE555/556">Ukázka</button>
+    <button id="btn-example" class="ghost" title="Nahraje školní knihovny a zapojení semaforu z KP 1/2">Ukázka</button>
     <button id="btn-help" class="ghost">Návod</button>
   </nav>
 </header>
@@ -32,6 +32,7 @@
         (projekt nebo knihovna z Fusionu, případně .sch, ve kterém tvoje součástky už jsou)
       </label>
       <ul id="lib-list" class="lib-list"></ul>
+      <p id="tpl-status" class="hint"></p>
     </section>
     <section class="card grow">
       <h2>2. Najdi součástku</h2>
@@ -56,6 +57,7 @@
         <label>Mezera <input id="set-clear" type="number" min="4" step="1"> mil</label>
         <label>Rozestup <input id="set-gap" type="number" min="0" step="0.1"> mm</label>
         <label class="check"><input id="set-single" type="checkbox"> jednostranná (Bottom)</label>
+        <label>Podpis <input id="set-author" type="text" placeholder="Prijmeni_TRIDA" size="14"></label>
       </div>
       <textarea id="editor" spellcheck="false" wrap="off" placeholder="title …&#10;board 70x50&#10;part R1 R-EU_:0207/10 1k&#10;net VCC: R1.1 IO1.8"></textarea>
       <ul id="messages" class="messages"></ul>
@@ -73,10 +75,21 @@
         <button data-tab="help">Návod</button>
       </div>
       <div class="downloads">
-        <button id="dl-zip" class="primary" disabled>Stáhnout vše (.zip)</button>
-        <button id="dl-sch" disabled>.sch</button>
-        <button id="dl-brd" disabled>.brd</button>
-        <button id="dl-bom" disabled>rozpiska .csv</button>
+        <button id="dl-f3z" class="primary" disabled title="Projekt pro Fusion (schéma + deska)">Projekt .f3z</button>
+        <button id="dl-pdf-sch" disabled>Schéma.pdf</button>
+        <button id="dl-pdf-cu" disabled>Plošný spoj.pdf</button>
+        <button id="dl-pdf-as" disabled>Osazovák.pdf</button>
+        <button id="dl-zip" disabled title=".f3z, 3 PDF, .sch, .brd, rozpiska">Vše (.zip)</button>
+        <span class="more">
+          <button id="dl-sch" disabled>.sch</button>
+          <button id="dl-brd" disabled>.brd</button>
+          <button id="dl-bom" disabled>rozpiska .csv</button>
+        </span>
+      </div>
+      <div class="print-opts">
+        <label class="check"><input id="pr-mirror" type="checkbox" checked> plošný spoj zrcadlově</label>
+        <label class="check"><input id="pr-caption" type="checkbox" checked> popisek (datum, měřítko)</label>
+        <label>umístění <select id="pr-align"><option value="center">na střed</option><option value="topleft">vlevo nahoře, okraj 10 mm</option></select></label>
         <span id="stats" class="stats"></span>
       </div>
       <div class="tab-body" data-body="board"><div id="board-view" class="view empty">Nahraj knihovnu, napiš zapojení a dej <b>Vygenerovat</b>.</div></div>

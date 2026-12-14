@@ -13,6 +13,11 @@ import { checkConsistency } from "../src/verify.js";
 import { makeZip, crc32 } from "../src/zip.js";
 import { buildPrompt, extractDescription } from "../src/ai.js";
 import { parseRot, xform } from "../src/geometry.js";
+import { zipEntries, fusionArchiveXml } from "../src/unzip.js";
+import { buildF3z, inspectF3z } from "../src/f3z.js";
+import { copperPdf, assemblyPdf, schematicPdf } from "../src/pdf.js";
+import { routeDesign } from "../src/router.js";
+import { resolveDesign } from "../src/design.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const read = (p) => readFileSync(join(HERE, p), "utf8");
@@ -63,7 +68,7 @@ test("design: parser reports errors with line numbers", () => {
 });
 
 test("tester NE555/556 example: generates a consistent, valid-looking design", () => {
-  const r = generate(read("../examples/tester_555_556.txt"), exampleLibs());
+  const r = generate(read("../examples/tester_555_556.txt"), exampleLibs(), { candidates: 1 });
   assert.deepEqual(r.errors, []);
   assert.ok(r.ok);
   assert.equal(r.design.resolved.parts.length, 22);
@@ -151,4 +156,88 @@ test("ai: prompt contains the catalog, reply extraction", () => {
   assert.match(p, /\ntester555 \| NE555 \| ""=DIL8 \| piny: [A-Z ]*VCC/);
   assert.match(p, /max 70x50/);
   assert.equal(extractDescription("Tady:\n```text\npart R1 R\n```\nhotovo"), "part R1 R\n");
+});
+
+// ----------------------------------------------------------------------------- KP 1/2 (school libraries)
+const schoolLibs = () => loadLibraryFile("skolni_knihovny.sch", read("../examples/skolni_knihovny.sch")).libraries;
+
+test("router: a hand placement (KP 1/2) is routed completely on Bottom with clean clearances", () => {
+  const d = resolveDesign(parseDesign(read("../examples/semafor_kp.txt")), schoolLibs());
+  assert.deepEqual(d.errors, []);
+  // the placement a student made for this circuit (x, y, rot)
+  const pl = {
+    C1: [13.21, 3.42, "R270"], D1: [24.5, 38.22, "R180"], D2: [7.1882, 17.73, "R0"], D3: [21.6118, 17.79, "R0"],
+    D4: [12.09, 29.45, "R270"], D5: [16.63, 29.55, "R90"], D6: [33.13, 17.772, "R180"], D7: [40.2688, 41.9912, "R90"],
+    K1: [22.561, 4.68, "R180"], LED1: [10.075, 50.47, "R0"], LED2: [23.075, 50.07, "R0"], LED3: [36.225, 49.97, "R0"],
+    R1: [4.9, 26.65, "R90"], R2: [21.65, 21.5, "R0"], R3: [33.69, 26.942, "R90"], R4: [40.0188, 16.85, "R90"],
+    R5: [40.0188, 30.4388, "R270"], R6: [33.92, 40.15, "R270"], R7: [17.15, 43.92, "R180"], R8: [7.0612, 38.085, "R180"],
+    T1: [31.21, 3.8782, "R0"], T2: [37.3518, 3.7782, "R0"], T3: [27.24, 43.89, "R180"],
+  };
+  const placements = Object.fromEntries(Object.entries(pl).map(([k, [x, y, rot]]) => [k, { x, y, rot }]));
+  const r = routeDesign(d, placements, d.rules, { tries: 2, iterations: 20 });
+  assert.deepEqual(r.drc, []);
+  for (const w of r.wires) assert.ok(Math.abs(w.a[0] - w.b[0]) + Math.abs(w.a[1] - w.b[1]) > 0);
+  assert.equal(r.unrouted, 0);
+  assert.equal(r.jumpers.length, 0);
+});
+
+test("KP 1/2 example: author text, dimensions and routed tracks end up in the board", () => {
+  const r = generate(read("../examples/semafor_kp.txt"), schoolLibs(), { candidates: 1 });
+  assert.ok(r.ok, JSON.stringify(r.errors));
+  assert.equal(r.design.author, "Prijmeni_TRIDA");
+  const brd = parseXml(r.brd);
+  const plain = path(brd, "drawing/board/plain");
+  const t = kids(plain, "text").find((x) => x.children[0]?.text === "Prijmeni_TRIDA");
+  assert.ok(t && t.attrs.layer === "20", "author text on layer 20");
+  const dims = kids(plain, "dimension");
+  assert.ok(dims.length >= 5, "board size + LED chain + row distance");
+  assert.ok(dims.some((x) => x.attrs.dtype === "horizontal" && Math.abs(parseFloat(x.attrs.x2) - 45) < 1e-6), "overall width");
+  const wires = kids(path(brd, "drawing/board/signals"), "signal").flatMap((s) => kids(s, "wire"));
+  assert.ok(wires.filter((w) => w.attrs.layer === "16").length > 20, "tracks on Bottom");
+  assert.ok(wires.every((w) => w.attrs.layer === "16" || w.attrs.layer === "1"), "only Bottom tracks and Top jumpers");
+  assert.deepEqual(checkConsistency(r.sch, r.brd), []);
+  // the missing connections are exactly what the router reported
+  assert.equal(r.missing.length, r.routing.unrouted);
+});
+
+test("pdf: the three prints are valid PDF files with Czech text", () => {
+  const r = generate(read("../examples/semafor_kp.txt"), schoolLibs(), { route: false });
+  const date = new Date(2026, 11, 14, 9, 5);
+  const cu = new TextDecoder("latin1").decode(copperPdf(r.brd, { label: "Kód č.1", date }));
+  assert.ok(cu.startsWith("%PDF-1.4"));
+  assert.match(cu, /\(14\.12\.2026 09:05 mirrored K\\\d{3}d \\\d{3}\.1\) Tj/, "caption: date, mirror flag, Czech letters as octal codes");
+  assert.ok(cu.includes("/oacute") && cu.includes("/ccaron"), "custom encoding has the Czech glyphs");
+  assert.match(cu, /startxref\n\d+\n%%EOF\n$/);
+  // xref offsets point at objects
+  const xref = parseInt(cu.match(/startxref\n(\d+)/)[1], 10);
+  assert.ok(cu.slice(xref).startsWith("xref"));
+  for (const pdf of [assemblyPdf(r.brd, { date }), schematicPdf(r.sch, { date })]) {
+    const s = new TextDecoder("latin1").decode(pdf);
+    assert.ok(s.startsWith("%PDF-1.4") && s.endsWith("%%EOF\n"));
+    assert.match(s, /\/MediaBox \[0 0 (595\.276 841\.89|841\.89 595\.276)\]/);
+  }
+});
+
+test("f3z: a template project gets the generated schematic and board, the rest is kept", async () => {
+  const inner = (ext, txt) => makeZip([
+    { name: "Manifest.dat", data: "m" },
+    { name: `Doc Asset[Active]/electron.BlobParts/ExtFile.1234.${ext}`, data: txt },
+    { name: "Doc Asset[Active]/Previews/small.png", data: new Uint8Array([1, 2, 3]) },
+  ]);
+  const tpl = makeZip([
+    { name: "Manifest.json", data: '{"root":"p.fprj"}' },
+    { name: "p.fprj", data: new Uint8Array([9, 9]) },
+    { name: "s.fsch", data: inner("sch", "<old-sch/>") },
+    { name: "b.fbrd", data: inner("brd", "<old-brd/>") },
+    { name: "DesignDescription.json", data: JSON.stringify({ designDescription: { designGraphs: [{ designObjects: [{ contentType: "fprj", friendlyName: "Old", displayName: "Old", metadata: { rootFileName: "Old.fprj" } }] }] } }) },
+  ]);
+  const info = await inspectF3z(tpl);
+  assert.ok(info.ok);
+  assert.equal(info.name, "Old");
+  const out = await buildF3z(tpl, { sch: "<eagle>new sch</eagle>", brd: "<eagle>new brd</eagle>", title: "KP 3" });
+  const docs = await fusionArchiveXml(out);
+  assert.deepEqual(docs.map((d) => [d.name, d.text]), [["ExtFile.1234.sch", "<eagle>new sch</eagle>"], ["ExtFile.1234.brd", "<eagle>new brd</eagle>"]]);
+  assert.deepEqual(zipEntries(out).map((e) => e.name), ["Manifest.json", "p.fprj", "s.fsch", "b.fbrd", "DesignDescription.json"]);
+  const dd = await fusionArchiveXml(out); // still readable
+  assert.equal(dd.length, 2);
 });

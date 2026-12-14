@@ -103,3 +103,9 @@ modules in `dps-studio/src/`, zero npm deps; `node dps-studio/tools/build.mjs` b
 the committed single file `dps-studio/dist/dps-studio.html` (rebuild after any src/ change).
 Tests: `node --test dps-studio/test/*.test.mjs`. Library XML is embedded verbatim (URNs/3D kept);
 `src/verify.js` re-checks sch ↔ brd consistency after every generation. UI text is Czech.
+Pipeline (`src/generate.js`, a generator that yields progress): greedy placement + annealed variants →
+grid router (`src/router.js`, Bottom tracks, straight Top jumpers) → author text + dimensions on layer 20 →
+.sch/.brd. Outputs also `Schéma.pdf` / `Plošný spoj.pdf` / `Osazovák.pdf` (`src/pdf.js`, hand-written PDF)
+and `.f3z` (`src/f3z.js`: the user's own .f3z as template, ExtFile .sch/.brd inside .fsch/.fbrd replaced).
+Never commit a user's .f3z: it contains their name and local paths. Generated files use classic layers
+(Bottom = 16); Fusion's own files use extended layers (Bottom = 304) and are normalised on import.

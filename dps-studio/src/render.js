@@ -152,9 +152,12 @@ function dimension(a, scene) {
     const base = [p[0] + dir[0] * al * s, p[1] + dir[1] * al * s];
     scene.push({ t: "poly", pts: [tip, [base[0] + nrm[0] * aw, base[1] + nrm[1] * aw], [base[0] - nrm[0] * aw, base[1] - nrm[1] * aw]], layer });
   }
-  let angle = (Math.atan2(dir[1], dir[0]) * 180) / Math.PI;
-  const mid = [(p1[0] + p2[0]) / 2 + nrm[0] * ts * 0.35, (p1[1] + p2[1]) / 2 + nrm[1] * ts * 0.35];
-  angle = ((angle % 360) + 360) % 360;
+  // value above the dimension line, readable (angle in (-90°, 90°])
+  let angle = (((Math.atan2(dir[1], dir[0]) * 180) / Math.PI) % 360 + 360) % 360;
+  if (angle > 90 + 1e-6 && angle <= 270 + 1e-6) angle = (angle + 180) % 360;
+  const r = (angle * Math.PI) / 180;
+  const up = [-Math.sin(r), Math.cos(r)];
+  const mid = [(p1[0] + p2[0]) / 2 + up[0] * ts * 0.25, (p1[1] + p2[1]) / 2 + up[1] * ts * 0.25];
   scene.push({ t: "text", x: mid[0], y: mid[1], s: len.toFixed(2), size: ts, angle, mirror: false, align: "bottom-center", layer, vector: true });
 }
 
@@ -265,17 +268,19 @@ export function schematicScene(schText) {
       subst: (raw) => {
         if (/^>NAME$/i.test(raw)) return smashed("NAME") ? null : name;
         if (/^>VALUE$/i.test(raw)) return smashed("VALUE") ? null : value;
-        if (/^>PART$/i.test(raw)) return ia.part;
-        if (/^>GATE$/i.test(raw)) return ia.gate;
+        if (/^>PART$/i.test(raw)) return smashed("PART") ? null : ia.part;
+        if (/^>GATE$/i.test(raw)) return smashed("GATE") ? null : ia.gate;
         if (raw.startsWith(">")) return null;
         return raw;
       },
     });
     for (const [k, at] of attrs) {
-      if (at.x === undefined || at.display === "off" || (k !== "NAME" && k !== "VALUE")) continue;
+      if (at.x === undefined || at.display === "off") continue;
+      const val = { NAME: name, VALUE: value, PART: ia.part, GATE: ia.gate }[k];
+      if (val === undefined) continue;
       const tr = parseRot(at.rot);
       scene.push({
-        t: "text", x: num(at.x), y: num(at.y), s: k === "NAME" ? name : value, size: num(at.size, 1.778),
+        t: "text", x: num(at.x), y: num(at.y), s: at.display === "name" ? k : at.display === "both" ? `${k} = ${val}` : val, size: num(at.size, 1.778),
         layer: num(at.layer, 95), angle: tr.angle, mirror: tr.mirror, spin: tr.spin, align: at.align || "bottom-left",
       });
     }
@@ -335,23 +340,16 @@ const ALIGN = {
 };
 
 /**
- * Resolve a text item into a baseline start point, direction angle and mirror flag, applying
- * EAGLE's "keep texts readable" rule (text between 90° and 270° is turned by 180°, unless spin).
- * pageMirror mirrors the whole drawing (x -> -x) as the printout does.
+ * Resolve a text item into its box: baseline start (x, y), glyph advance direction g, glyph up
+ * direction v (g × v < 0 means mirrored glyphs), width w and height h, in mm. EAGLE's
+ * "keep texts readable" rule is applied first (texts turned more than 90° and up to 270° are
+ * shown turned by 180°, unless spin). pageMirror then mirrors the whole result (x -> -x), as a
+ * mirrored printout does.
  */
 export function layoutText(it, pageMirror = false) {
   let angle = ((it.angle % 360) + 360) % 360;
-  let mirror = !!it.mirror;
   let [ax, ay] = ALIGN[it.align] || ALIGN["bottom-left"];
-  let x = it.x;
-  if (pageMirror) {
-    x = -x;
-    mirror = !mirror;
-    angle = (360 - angle) % 360;
-  }
-  // visual reading direction: mirrored text reads the other way
-  const visual = mirror ? (angle + 180) % 360 : angle;
-  if (!it.spin && visual > 90 + 1e-6 && visual <= 270 + 1e-6) {
+  if (!it.spin && angle > 90 + 1e-6 && angle <= 270 + 1e-6) {
     angle = (angle + 180) % 360;
     ax = 1 - ax;
     ay = 1 - ay;
@@ -361,11 +359,19 @@ export function layoutText(it, pageMirror = false) {
   const r = (angle * Math.PI) / 180;
   const ux = Math.cos(r);
   const uy = Math.sin(r);
-  const sgn = mirror ? -1 : 1; // mirrored glyphs run towards -u
-  // anchor offset: move from the anchor to the baseline start
-  const ox = -ax * w * sgn * ux - ay * h * -uy;
-  const oy = -ax * w * sgn * uy - ay * h * ux;
-  return { x: x + ox, y: it.y + oy, angle, mirror, w, h, em: it.size * EM_PER_SIZE, cap: CAP };
+  const sg = it.mirror ? -1 : 1; // mirrored glyphs run towards -u
+  let gx = sg * ux;
+  let gy = sg * uy;
+  let vx = -uy;
+  let vy = ux;
+  let x = it.x - ax * w * gx - ay * h * vx;
+  let y = it.y - ax * w * gy - ay * h * vy;
+  if (pageMirror) {
+    x = -x;
+    gx = -gx;
+    vx = -vx;
+  }
+  return { x, y, gx, gy, vx, vy, w, h, em: it.size * EM_PER_SIZE, cap: CAP };
 }
 
 /** Bounding box of a scene: [x1, y1, x2, y2] */
@@ -385,11 +391,10 @@ export function sceneBounds(scene, layers) {
     if (it.pts) for (const [x, y] of it.pts) add(x, y, (it.w || 0) / 2);
     else if (it.t === "text") {
       const L = layoutText(it);
-      const r = (L.angle * Math.PI) / 180;
-      const s = L.mirror ? -1 : 1;
       add(L.x, L.y);
-      add(L.x + Math.cos(r) * L.w * s, L.y + Math.sin(r) * L.w * s);
-      add(L.x - Math.sin(r) * L.h, L.y + Math.cos(r) * L.h);
+      add(L.x + L.gx * L.w, L.y + L.gy * L.w);
+      add(L.x + L.vx * L.h, L.y + L.vy * L.h);
+      add(L.x + L.gx * L.w + L.vx * L.h, L.y + L.gy * L.w + L.vy * L.h);
     } else if (it.r !== undefined) add(it.x, it.y, it.r + (it.w || 0) / 2);
   }
   return [x1, y1, x2, y2];

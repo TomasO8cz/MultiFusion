@@ -1,4 +1,5 @@
-// Minimal ZIP writer (stored, no compression) – enough to bundle .sch + .brd + BOM.
+// Minimal ZIP writer. Entries are stored uncompressed, or copied as they are from another archive
+// (raw: { method, crc, size, data } with already compressed data) – used to rebuild a .f3z.
 
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
@@ -16,7 +17,7 @@ export function crc32(bytes) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-/** files: [{name, data: string|Uint8Array}] -> Uint8Array */
+/** files: [{name, data: string|Uint8Array} | {name, raw: {method, crc, size, data}}] -> Uint8Array */
 export function makeZip(files, date = new Date()) {
   const enc = new TextEncoder();
   const dosTime = (date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2);
@@ -26,18 +27,20 @@ export function makeZip(files, date = new Date()) {
   let offset = 0;
   for (const f of files) {
     const name = enc.encode(f.name);
-    const data = typeof f.data === "string" ? enc.encode(f.data) : f.data;
-    const crc = crc32(data);
+    const data = f.raw ? f.raw.data : typeof f.data === "string" ? enc.encode(f.data) : f.data;
+    const crc = f.raw ? f.raw.crc : crc32(data);
+    const method = f.raw ? f.raw.method : 0;
+    const size = f.raw ? f.raw.size : data.length;
     const local = new DataView(new ArrayBuffer(30));
     local.setUint32(0, 0x04034b50, true);
     local.setUint16(4, 20, true);
     local.setUint16(6, 0x0800, true); // UTF-8 names
-    local.setUint16(8, 0, true);
+    local.setUint16(8, method, true);
     local.setUint16(10, dosTime, true);
     local.setUint16(12, dosDate, true);
     local.setUint32(14, crc, true);
     local.setUint32(18, data.length, true);
-    local.setUint32(22, data.length, true);
+    local.setUint32(22, size, true);
     local.setUint16(26, name.length, true);
     local.setUint16(28, 0, true);
     chunks.push(new Uint8Array(local.buffer), name, data);
@@ -46,12 +49,12 @@ export function makeZip(files, date = new Date()) {
     cd.setUint16(4, 20, true);
     cd.setUint16(6, 20, true);
     cd.setUint16(8, 0x0800, true);
-    cd.setUint16(10, 0, true);
+    cd.setUint16(10, method, true);
     cd.setUint16(12, dosTime, true);
     cd.setUint16(14, dosDate, true);
     cd.setUint32(16, crc, true);
     cd.setUint32(20, data.length, true);
-    cd.setUint32(24, data.length, true);
+    cd.setUint32(24, size, true);
     cd.setUint16(28, name.length, true);
     cd.setUint32(42, offset, true);
     central.push(new Uint8Array(cd.buffer), name);
