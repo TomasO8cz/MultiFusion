@@ -159,7 +159,7 @@ test("ai: prompt contains the catalog, reply extraction", () => {
 });
 
 // ----------------------------------------------------------------------------- KP 1/2 (school libraries)
-const schoolLibs = () => loadLibraryFile("skolni_knihovny.sch", read("../examples/skolni_knihovny.sch")).libraries;
+const schoolLibs = () => loadLibraryFile("skolni_knihovny.sch", read("fixtures/skolni_knihovny.sch")).libraries;
 
 test("router: a hand placement (KP 1/2) is routed completely on Bottom with clean clearances", () => {
   const d = resolveDesign(parseDesign(read("../examples/semafor_kp.txt")), schoolLibs());
@@ -247,7 +247,7 @@ test("own schematic: parts and nets come from a drawn schematic, which stays the
   // a drawn schematic: the generated KP 1/2 schematic plays the user's drawing
   const base = generate(read("../examples/semafor_kp.txt"), schoolLibs(), { route: false });
   assert.ok(hasDrawnSchematic(base.sch));
-  assert.ok(!hasDrawnSchematic(read("../examples/skolni_knihovny.sch")));
+  assert.ok(!hasDrawnSchematic(read("fixtures/skolni_knihovny.sch")));
   const d = schematicToDesign(base.sch, "moje.f3z", { board: "45x55", author: "Novak_ME3A" });
   assert.equal(d.parts, 23);
   const libs = loadLibraryFile("moje.f3z", base.sch).libraries;

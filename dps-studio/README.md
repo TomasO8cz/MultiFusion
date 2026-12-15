@@ -22,8 +22,9 @@ Běží celá v prohlížeči: nic se nikam neposílá (kromě volitelného AI n
      Dashboard) stáhne všechny knihovny složky jako `library_io_knihovny.zip` (`.lbr` tak, jak byly nahrané);
      ten se přetáhne do aplikace. Názvy knihoven z library.io (`#PaJa_10`, `! Rezistory`) jdou psát v `lib=`
      (`lib=#PaJa_10`, s mezerou v uvozovkách `lib="! Rezistory"`); `#` je komentář jen na začátku slova.
-   * **Osobní verze s vestavěnými knihovnami:** `node tools/build.mjs --libs library_io_knihovny.zip --source library.io --out moje.html`
-     (knihovny jsou v HTML souboru, po otevření jsou hned k dispozici). Takový soubor necommituj – knihovny jsou tvoje.
+   * **Vestavěné školní knihovny:** `examples/library_io_knihovny.zip` (55 knihoven z library.io, přes 4 400 součástek)
+     je přímo v `dist/dps-studio.html` – po otevření jsou hned k dispozici. Jiná sada: `node tools/build.mjs --libs jine.zip --out jine.html`,
+     bez knihoven `--no-libs`.
 2. **Zapojení** – napiš ho, poskládej z hledání součástek, nebo ho nech napsat Clauda ze zadání (PDF):
    * bez API klíče: tlačítko *Zkopírovat prompt* (obsahuje katalog tvých součástek) → vlož do Claude.ai s PDF,
    * s vlastním API klíčem: přímo z aplikace (model `claude-opus-5-5`).

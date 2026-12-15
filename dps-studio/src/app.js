@@ -7,7 +7,7 @@ import { routedBoardSvg, schematicFileSvg } from "./preview.js";
 import { makeZip } from "./zip.js";
 import { buildPrompt, askClaude, extractDescription, MODEL } from "./ai.js";
 import { listStoredLibs, putStoredLib, deleteStoredLib, getSetting, setSetting, putTemplate, getTemplate } from "./store.js";
-import { EXAMPLE_LIB_NAME, EXAMPLE_LIB, EXAMPLE_TEXT } from "./examples.js";
+import { EXAMPLE_TEXT } from "./examples.js";
 import { fusionArchiveXml } from "./unzip.js";
 import { copperPdf, assemblyPdf, schematicPdf, PDF_NAMES } from "./pdf.js";
 import { buildF3z, inspectF3z } from "./f3z.js";
@@ -529,6 +529,7 @@ async function runAi() {
 const HELP = `
 <h3>1. Knihovny z Fusionu</h3>
 <p>Aplikace kreslí jen součástkami, které máš ve Fusionu – stejná pouzdra, značky i 3D modely.</p>
+<p><b>Školní knihovny jsou vestavěné:</b> všech 55 knihoven z library.io (PaJa, GM, gme, Rezistory… přes 4 400 součástek) je v aplikaci hned po otevření. Hledej vlevo; v zapojení piš knihovnu přes <code>lib=</code>, např. <code>lib=#PaJa_10</code> nebo <code>lib="! Rezistory"</code>. Vlastní knihovny můžeš přidat:</p>
 <ul>
 <li><b>Máš schéma nakreslené ve Fusionu?</b> Přetáhni sem jeho <code>.f3z</code> a u souboru klikni na <b>použít schéma</b>. Aplikace vezme součástky a spoje, tvoje schéma nechá beze změny a udělá desku, PDF a <code>.f3z</code>.</li>
 <li><b>Nejrychleji:</b> přetáhni sem svůj projekt <code>.f3z</code> (ve Fusionu v Data Panelu pravým na návrh &gt; <b>Download</b> &gt; <code>.f3z</code>). Načtou se všechny knihovny, které v něm jsou, a projekt poslouží i jako šablona pro výstup <code>.f3z</code>.</li>
@@ -572,22 +573,28 @@ function showTab(name) {
 }
 
 function loadExample() {
-  addLibraryFile(EXAMPLE_LIB_NAME, EXAMPLE_LIB);
-  rebuildLibraries();
   $("editor").value = EXAMPLE_TEXT;
   settingsFromText();
   showTab("board");
   generateNow();
 }
 
-/** Libraries built into this copy of the app (tools/build.mjs --libs <zip>), e.g. everything from library.io. */
+/** Libraries built into the app: the school libraries from library.io (tools/build.mjs embeds examples/library_io_knihovny.zip). */
 async function loadBundledLibs() {
-  const pack = typeof window !== "undefined" ? window.DPS_BUNDLED_LIBS : null;
-  if (!pack || !pack.zip) return;
+  let pack = typeof window !== "undefined" ? window.DPS_BUNDLED_LIBS : null;
   try {
-    const bin = atob(pack.zip);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    let bytes;
+    if (pack && pack.zip) {
+      const bin = atob(pack.zip);
+      bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    } else {
+      // development (index.html from a server): the zip next to the sources
+      const r = await fetch("examples/library_io_knihovny.zip");
+      if (!r.ok) return;
+      bytes = new Uint8Array(await r.arrayBuffer());
+      pack = { source: "library.io" };
+    }
     for (const d of await fusionArchiveXml(bytes)) {
       if (!/\.(lbr|sch)$/i.test(d.name) || state.files.has(d.name)) continue;
       try {
