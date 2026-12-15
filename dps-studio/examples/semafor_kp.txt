@@ -1,0 +1,48 @@
+# Ukázka se školními knihovnami (PaJa, GM99, gme_diody, Kondenzátory)
+# Zapojení = kontrolní práce "KP 1/2" (tři LED, zenerky, BC547/BC640)
+title KP 1_2 semafor
+author Prijmeni_TRIDA
+board 45x55
+rules school
+
+part K1 ARK500/2 at=22.86,5.08,R180      # svorkovnice u spodní hrany
+part C1 ELEKTROLITICKY:RM2,5-5 1M
+part T1 BC547B BC547
+part T2 BC547B BC547
+part T3 BC640
+part D1 1N4007
+part D2 1N4007
+part D3 1N4007
+part D4 1N4007
+part D5 1N5819
+part D6 D-ZENEROVA:_1,3W_BZX85V BZX85/10V
+part D7 D-ZENEROVA:_1,3W_BZX85V BZX85/12V
+part R1 R:_10 3K3
+part R2 R:_10 100K
+part R3 R:_10 2K2
+part R4 R:_10 2K2
+part R5 R:_10 2K2
+part R6 R:_10 2K2
+part R7 R:_10 2K2
+part R8 R:_10 2K2
+part LED1 LED_5 RED at=10.16,49.53       # pozice LED dané zadáním (kóty 10 / 13 / 13)
+part LED2 LED_5 YELLOW at=22.86,49.53
+part LED3 LED_5 GREEN at=35.56,49.53
+
+net +U: K1.K2 C1.+ LED1.A LED2.A T3.E D2.A R8.2
+net GND: K1.K1 C1.- T1.E T2.E R5.1 LED3.K D7.A
+net N4: R1.2 LED1.K
+net N5: T1.C R1.1
+net N6: R3.2 LED2.K D1.K
+net N7: R3.1 T2.C R2.2
+net N8: R2.1 T1.B
+net N9: T2.B R4.1
+net N10: R4.2 R5.2 D6.A
+net N1: D2.K D3.A
+net N11: D3.K D6.K
+net N12: R6.1 LED3.A
+net N13: T3.C R6.2 D1.A
+net N14: D7.K D5.C
+net N15: D5.A D4.K
+net N16: D4.A R8.1 R7.2
+net N17: R7.1 T3.B
