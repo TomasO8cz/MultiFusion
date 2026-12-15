@@ -258,3 +258,32 @@ test("own schematic: parts and nets come from a drawn schematic, which stays the
   const missing = generate(d.text, libs, { route: false });
   assert.ok(missing.errors.some((e) => /není nahrané/.test(e.msg)));
 });
+
+// ---------------------------------------------------------------------------- library.io
+import { libraryIoBookmarklet } from "../src/libraryio.js";
+
+test("library.io names: lib=#PaJa_10 is not a comment, quoted names with spaces work", () => {
+  const d = parseDesign(`part X1 ARK500/2 9V lib=#PaJa_10   # svorkovnice\npart R1 R 1k lib="! Rezistory"\n# celý řádek je komentář\nnet A: X1.1 R1.1 // poznámka`);
+  assert.deepEqual(d.errors, []);
+  assert.equal(d.parts[0].lib, "#PaJa_10");
+  assert.equal(d.parts[0].value, "9V");
+  assert.equal(d.parts[1].lib, "! Rezistory");
+  assert.deepEqual(d.nets[0].refs.map((r) => r.ref), ["X1.1", "R1.1"]);
+});
+
+test("a plain .zip of .lbr files (library.io download) loads every library", async () => {
+  const lbr = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fixtures/multigate.lbr"), "utf8");
+  const zip = makeZip([
+    { name: "library_io/#PaJa_10.lbr", data: lbr },
+    { name: "library_io/! Rezistory.lbr", data: lbr },
+  ]);
+  const docs = await fusionArchiveXml(zip);
+  assert.deepEqual(docs.map((d) => d.name), ["#PaJa_10.lbr", "! Rezistory.lbr"]);
+  for (const d of docs) assert.ok(loadLibraryFile(d.name, d.text).libraries.length >= 1);
+});
+
+test("library.io bookmarklet is valid JavaScript", () => {
+  const url = libraryIoBookmarklet();
+  assert.ok(url.startsWith("javascript:"));
+  assert.doesNotThrow(() => new Function(decodeURIComponent(url.slice("javascript:".length))));
+});

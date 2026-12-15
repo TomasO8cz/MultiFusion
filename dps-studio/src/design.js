@@ -1,6 +1,6 @@
 // Circuit description ("zapojení") -> resolved design bound to real library parts.
 //
-// Text format (one statement per line, # starts a comment):
+// Text format (one statement per line, # at the start of a word starts a comment):
 //
 //   title Tester NE555 a NE556
 //   author Novak_ME3A                   # name + class, printed on the board like the school wants
@@ -28,9 +28,10 @@ const EDGE_PREFIXES = /^(X|J|K|CON|SV|ARK|SVORKA|KON)\d*$/i;
 
 export function tokenize(line) {
   const out = [];
-  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  // a token is a run of unquoted and quoted pieces: "a b", lib="! Rezistory", 'x'
+  const re = /(?:[^\s"']+|"[^"]*"|'[^']*')+/g;
   let m;
-  while ((m = re.exec(line))) out.push(m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[3]);
+  while ((m = re.exec(line))) out.push(m[0].replace(/"([^"]*)"|'([^']*)'/g, (_, a, b) => (a !== undefined ? a : b)));
   return out;
 }
 
@@ -41,7 +42,8 @@ function stripComment(line) {
     if (q) {
       if (c === q) q = null;
     } else if (c === '"' || c === "'") q = c;
-    else if (c === "#" || (c === "/" && line[i + 1] === "/")) return line.slice(0, i);
+    // "#" starts a comment only at the start of a word, so lib=#PaJa_10 (library.io names) still works
+    else if ((c === "#" || (c === "/" && line[i + 1] === "/")) && (i === 0 || /\s/.test(line[i - 1]))) return line.slice(0, i);
   }
   return line;
 }

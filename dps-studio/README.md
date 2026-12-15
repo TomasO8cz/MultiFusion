@@ -16,7 +16,14 @@ Běží celá v prohlížeči: nic se nikam neposílá (kromě volitelného AI n
 
 1. **Knihovny z Fusionu** – přetáhni do aplikace svůj projekt `.f3z` (Data Panel > Download > .f3z):
    načtou se knihovny, které v něm jsou, a projekt poslouží i jako šablona pro výstup `.f3z`. Nebo
-   knihovnu: `File > Export`, formát EAGLE (`.lbr`); jde i `.sch`. Vše zůstává uložené jen v prohlížeči.
+   knihovnu: `File > Export`, formát EAGLE (`.lbr`); jde i `.sch`, nebo `.zip` s více knihovnami. Vše zůstává
+   uložené jen v prohlížeči.
+   * **library.io:** v Návodu je záložka (bookmarklet) *library.io → DPS Studio*. Na library.io (přihlášený,
+     Dashboard) stáhne všechny knihovny složky jako `library_io_knihovny.zip` (`.lbr` tak, jak byly nahrané);
+     ten se přetáhne do aplikace. Názvy knihoven z library.io (`#PaJa_10`, `! Rezistory`) jdou psát v `lib=`
+     (`lib=#PaJa_10`, s mezerou v uvozovkách `lib="! Rezistory"`); `#` je komentář jen na začátku slova.
+   * **Osobní verze s vestavěnými knihovnami:** `node tools/build.mjs --libs library_io_knihovny.zip --source library.io --out moje.html`
+     (knihovny jsou v HTML souboru, po otevření jsou hned k dispozici). Takový soubor necommituj – knihovny jsou tvoje.
 2. **Zapojení** – napiš ho, poskládej z hledání součástek, nebo ho nech napsat Clauda ze zadání (PDF):
    * bez API klíče: tlačítko *Zkopírovat prompt* (obsahuje katalog tvých součástek) → vlož do Claude.ai s PDF,
    * s vlastním API klíčem: přímo z aplikace (model `claude-opus-5-5`).

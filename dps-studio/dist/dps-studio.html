@@ -178,6 +178,7 @@ table.bom th { background: #f7f5f0; position: sticky; top: 0; }
   .layout { grid-template-columns: 1fr; }
   #editor { min-height: 320px; }
 }
+a.bookmarklet { display: inline-block; padding: 1px 8px; border: 1px solid var(--accent); border-radius: 4px; color: var(--accent); text-decoration: none; cursor: grab; white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -201,8 +202,8 @@ table.bom th { background: #f7f5f0; position: sticky; top: 0; }
     <section class="card">
       <h2>1. Knihovny</h2>
       <label id="drop" class="drop" tabindex="0">
-        <input id="file-libs" type="file" accept=".lbr,.sch,.brd,.xml,.f3z,.fsch,.fbrd,.flbr" multiple hidden>
-        <strong>Přetáhni sem .f3z nebo .lbr</strong><br>
+        <input id="file-libs" type="file" accept=".lbr,.sch,.brd,.xml,.f3z,.fsch,.fbrd,.flbr,.zip" multiple hidden>
+        <strong>Přetáhni sem .f3z, .lbr nebo .zip</strong><br>
         (projekt nebo knihovna z Fusionu, případně .sch, ve kterém tvoje součástky už jsou)
       </label>
       <ul id="lib-list" class="lib-list"></ul>
@@ -992,7 +993,7 @@ const __m3 = (() => {
 const { MIL } = __m1;
 // Circuit description ("zapojení") -> resolved design bound to real library parts.
 //
-// Text format (one statement per line, # starts a comment):
+// Text format (one statement per line, # at the start of a word starts a comment):
 //
 //   title Tester NE555 a NE556
 //   author Novak_ME3A                   # name + class, printed on the board like the school wants
@@ -1018,9 +1019,10 @@ const EDGE_PREFIXES = /^(X|J|K|CON|SV|ARK|SVORKA|KON)\d*$/i;
 
 function tokenize(line) {
   const out = [];
-  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  // a token is a run of unquoted and quoted pieces: "a b", lib="! Rezistory", 'x'
+  const re = /(?:[^\s"']+|"[^"]*"|'[^']*')+/g;
   let m;
-  while ((m = re.exec(line))) out.push(m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[3]);
+  while ((m = re.exec(line))) out.push(m[0].replace(/"([^"]*)"|'([^']*)'/g, (_, a, b) => (a !== undefined ? a : b)));
   return out;
 }
 
@@ -1031,7 +1033,8 @@ function stripComment(line) {
     if (q) {
       if (c === q) q = null;
     } else if (c === '"' || c === "'") q = c;
-    else if (c === "#" || (c === "/" && line[i + 1] === "/")) return line.slice(0, i);
+    // "#" starts a comment only at the start of a word, so lib=#PaJa_10 (library.io names) still works
+    else if ((c === "#" || (c === "/" && line[i + 1] === "/")) && (i === 0 || /\s/.test(line[i - 1]))) return line.slice(0, i);
   }
   return line;
 }
@@ -5159,8 +5162,102 @@ function schematicToDesign(schText, fileName, opts = {}) {
 
 return { hasDrawnSchematic, schematicToDesign };
 })();
-// ---- src/app.js
+// ---- src/libraryio.js
 const __m24 = (() => {
+
+// library.io (Autodesk's library cloud for Fusion Electronics / EAGLE): download ALL libraries of
+// a managed folder ("hub") as one .zip of .lbr files, which DPS Studio then loads in one drop.
+//
+// library.io has no public API and its API server does not allow other sites to read it (CORS),
+// so DPS Studio cannot fetch it directly. Instead this runs ON library.io as a bookmarklet, with
+// the user's own signed-in session, and saves "library_io_knihovny.zip" to Downloads.
+// Endpoints (same as the library.io site uses):
+//   GET {api}/libraries/search?&hub=<hub>&start=<n>     -> {numberOfResults, results:[{id,name}]} (20 per page)
+//   GET {api}/libraries/<id>/import/download?original=true  -> the .lbr as uploaded
+
+/** Runs in the library.io page. Must stay self-contained (it is serialized with toString()). */
+function libraryIoDownloadAll() {
+  (async () => {
+    const API = "https://api.library.io/123D-Circuits";
+    const m = location.pathname.match(/\/hubs\/(\d+)/);
+    if (!/library\.io$/.test(location.hostname) || !m) {
+      alert("Otevři library.io, přihlas se a jdi na Dashboard (seznam tvých knihoven). Pak klikni na záložku znovu.");
+      return;
+    }
+    const hub = m[1];
+    const libs = new Map();
+    for (let start = 0; start < 5000; start += 20) {
+      const r = await fetch(`${API}/libraries/search?&hub=${hub}&start=${start}`, { credentials: "include" });
+      if (!r.ok) throw new Error(`seznam knihoven: HTTP ${r.status}`);
+      const j = await r.json();
+      for (const x of j.results || []) libs.set(x.id, x.name);
+      if (!(j.results || []).length || start + 20 >= j.numberOfResults) break;
+    }
+    if (!libs.size) {
+      alert("V této složce library.io nejsou žádné knihovny.");
+      return;
+    }
+    const crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      crcTable[n] = c >>> 0;
+    }
+    const crc32 = (d) => {
+      let c = 0xffffffff;
+      for (let i = 0; i < d.length; i++) c = crcTable[(c ^ d[i]) & 255] ^ (c >>> 8);
+      return (c ^ 0xffffffff) >>> 0;
+    };
+    const u16 = (v) => [v & 255, (v >> 8) & 255];
+    const u32 = (v) => [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255];
+    const enc = new TextEncoder();
+    const used = new Set();
+    const parts = [];
+    const central = [];
+    let offset = 0;
+    const failed = [];
+    let i = 0;
+    for (const [id, name] of libs) {
+      document.title = `library.io → zip ${++i}/${libs.size}`;
+      try {
+        const r = await fetch(`${API}/libraries/${id}/import/download?original=true`, { credentials: "include" });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const data = new Uint8Array(await r.arrayBuffer());
+        let base = String(name).replace(/[\\/:*?"<>|]/g, "_").trim() || String(id);
+        while (used.has(base.toLowerCase())) base += "_";
+        used.add(base.toLowerCase());
+        const fn = enc.encode(`library_io/${base}.lbr`);
+        const crc = crc32(data);
+        const head = [...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(fn.length), ...u16(0)];
+        parts.push(new Uint8Array([...u32(0x04034b50), ...head]), fn, data);
+        central.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...head, ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(offset)]), fn);
+        offset += 30 + fn.length + data.length;
+      } catch (e) {
+        failed.push(`${name} (${e.message})`);
+      }
+    }
+    const count = central.length / 2;
+    const cdSize = central.reduce((s, b) => s + b.length, 0);
+    const end = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(count), ...u16(count), ...u32(cdSize), ...u32(offset), ...u16(0)]);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([...parts, ...central, end], { type: "application/zip" }));
+    a.download = "library_io_knihovny.zip";
+    document.body.appendChild(a);
+    a.click();
+    document.title = "library.io";
+    alert(`Staženo ${count} knihoven do library_io_knihovny.zip.` + (failed.length ? `\nNepovedlo se: ${failed.join(", ")}` : "") + "\nPřetáhni ho do DPS Studia.");
+  })().catch((e) => alert("Stažení z library.io selhalo: " + e.message));
+}
+
+/** The bookmarklet URL (drag the link to the bookmarks bar, click it on library.io). */
+function libraryIoBookmarklet() {
+  return "javascript:" + encodeURIComponent(`(${libraryIoDownloadAll.toString()})()`);
+}
+
+return { libraryIoDownloadAll, libraryIoBookmarklet };
+})();
+// ---- src/app.js
+const __m25 = (() => {
 const { loadLibraryFile, buildCatalog, searchCatalog } = __m2;
 const { parseDesign, nextPartName, SCHOOL_RULES } = __m3;
 const { generateSteps } = __m13;
@@ -5173,7 +5270,9 @@ const { fusionArchiveXml } = __m20;
 const { copperPdf, assemblyPdf, schematicPdf, PDF_NAMES } = __m21;
 const { buildF3z, inspectF3z } = __m22;
 const { hasDrawnSchematic, schematicToDesign } = __m23;
+const { libraryIoBookmarklet } = __m24;
 // DPS Studio – browser UI.
+
 
 
 
@@ -5220,7 +5319,12 @@ async function onFiles(fileList) {
   for (const f of fileList) {
     try {
       let docs;
-      if (/\.(f3z|fsch|fbrd|flbr|fprj)$/i.test(f.name)) {
+      if (/\.zip$/i.test(f.name)) {
+        // a plain .zip of libraries (e.g. everything downloaded from library.io): one entry per file
+        const all = await fusionArchiveXml(new Uint8Array(await f.arrayBuffer()));
+        docs = all.filter((d) => /\.(sch|lbr)$/i.test(d.name));
+        if (!docs.length) throw new Error("v archivu není žádná knihovna .lbr ani schéma .sch");
+      } else if (/\.(f3z|fsch|fbrd|flbr|fprj)$/i.test(f.name)) {
         // Fusion archive: take the EAGLE XML inside (a .sch carries symbols + packages, so prefer it)
         const bytes = new Uint8Array(await f.arrayBuffer());
         if (/\.f3z$/i.test(f.name)) {
@@ -5244,13 +5348,20 @@ async function onFiles(fileList) {
       } else {
         docs = [{ name: f.name, text: await f.text() }];
       }
+      const many = docs.length > 5;
+      let total = 0;
       for (const d of docs) {
         const r = addLibraryFile(d.name, d.text);
+        if (many) {
+          total += r.libraries.reduce((s, l) => s + l.devicesets.size, 0);
+          continue;
+        }
         if (hasDrawnSchematic(d.text)) msgs.push({ cls: "ok", msg: `${d.name}: obsahuje nakreslené schéma – klikni u něj na „použít schéma“ a aplikace z něj udělá desku a PDF` });
         const n = r.libraries.reduce((s, l) => s + l.devicesets.size, 0);
         msgs.push({ cls: "ok", msg: `${d.name}: ${r.libraries.length} knihoven, ${n} součástek` });
         if (r.note) msgs.push({ cls: "warn", msg: r.note });
       }
+      if (many) msgs.push({ cls: "ok", msg: `${f.name}: ${docs.length} knihoven, ${total} součástek – uloženo v aplikaci (v tomto prohlížeči)` });
     } catch (e) {
       msgs.push({ cls: "err", msg: `${f.name}: ${e.message}` });
     }
@@ -5297,7 +5408,7 @@ function renderLibs() {
     const n = f.libraries.reduce((s, l) => s + l.devicesets.size, 0);
     const li = document.createElement("li");
     const names = f.kind === "lbr" ? "" : ` <small>(${f.libraries.length} knihoven)</small>`;
-    li.innerHTML = `<span title="${esc(fileName)}">${esc(fileName)}${names}<br><small>${n} součástek</small></span>`;
+    li.innerHTML = `<span title="${esc(fileName)}">${esc(fileName)}${names}<br><small>${n} součástek${f.builtin ? ` · ${esc(f.builtin)}` : ""}</small></span>`;
     if (f.kind === "sch" && hasDrawnSchematic(f.text)) {
       const use = document.createElement("button");
       use.textContent = "použít schéma";
@@ -5693,6 +5804,7 @@ const HELP = `
 <li><b>Máš schéma nakreslené ve Fusionu?</b> Přetáhni sem jeho <code>.f3z</code> a u souboru klikni na <b>použít schéma</b>. Aplikace vezme součástky a spoje, tvoje schéma nechá beze změny a udělá desku, PDF a <code>.f3z</code>.</li>
 <li><b>Nejrychleji:</b> přetáhni sem svůj projekt <code>.f3z</code> (ve Fusionu v Data Panelu pravým na návrh &gt; <b>Download</b> &gt; <code>.f3z</code>). Načtou se všechny knihovny, které v něm jsou, a projekt poslouží i jako šablona pro výstup <code>.f3z</code>.</li>
 <li>Nebo knihovnu: otevři ji ve Fusionu, <b>File &gt; Export</b> &gt; formát <b>EAGLE</b> (<code>.lbr</code>), a přetáhni sem.</li>
+<li><b>Všechny knihovny z library.io najednou:</b> přetáhni tento odkaz na lištu záložek: <a id="lio-bookmarklet" class="bookmarklet" href="#">⬇ library.io → DPS Studio</a>. Pak se na <a href="https://library.io" target="_blank" rel="noopener">library.io</a> přihlas, otevři Dashboard (seznam tvých knihoven) a klikni na záložku. Stáhne se <code>library_io_knihovny.zip</code> se všemi knihovnami jako <code>.lbr</code>; ten přetáhni sem a aplikace si je uloží.</li>
 </ul>
 <p>Knihovny i šablona zůstávají jen v tomto prohlížeči.</p>
 <h3>2. Zapojení</h3>
@@ -5739,9 +5851,36 @@ function loadExample() {
   generateNow();
 }
 
+/** Libraries built into this copy of the app (tools/build.mjs --libs <zip>), e.g. everything from library.io. */
+async function loadBundledLibs() {
+  const pack = typeof window !== "undefined" ? window.DPS_BUNDLED_LIBS : null;
+  if (!pack || !pack.zip) return;
+  try {
+    const bin = atob(pack.zip);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    for (const d of await fusionArchiveXml(bytes)) {
+      if (!/\.(lbr|sch)$/i.test(d.name) || state.files.has(d.name)) continue;
+      try {
+        addLibraryFile(d.name, d.text, false);
+        state.files.get(d.name).builtin = pack.source || "vestavěné";
+      } catch (e) {
+        console.warn(d.name, e);
+      }
+    }
+  } catch (e) {
+    console.warn("vestavěné knihovny", e);
+  }
+}
+
 async function init() {
   initTabs();
   $("help-view").innerHTML = HELP;
+  $("lio-bookmarklet").href = libraryIoBookmarklet();
+  $("lio-bookmarklet").onclick = (e) => {
+    e.preventDefault();
+    alert("Tenhle odkaz přetáhni myší na lištu záložek a klikni na něj až na library.io (na stránce s tvými knihovnami).");
+  };
   $("ai-model").textContent = MODEL;
   $("editor").value = getSetting("text", "") || "";
   const key = getSetting("apikey");
@@ -5757,6 +5896,7 @@ async function init() {
       console.warn(s.fileName, e);
     }
   }
+  await loadBundledLibs();
   rebuildLibraries();
   state.template = await getTemplate();
   renderTemplate();

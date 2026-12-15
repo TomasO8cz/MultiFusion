@@ -78,6 +78,13 @@ function bundle(entry) {
 }
 
 // ----------------------------------------------------------------------------- html
+// Optional: a personal build with libraries built in (never commit it – the libraries are the user's):
+//   node tools/build.mjs --libs library_io_knihovny.zip [--source library.io] [--out dist/moje.html]
+function arg(name) {
+  const i = process.argv.indexOf(name);
+  return i > 0 ? process.argv[i + 1] : null;
+}
+
 function build() {
   writeExamples();
   let html = readFileSync(join(ROOT, "index.html"), "utf8");
@@ -86,8 +93,14 @@ function build() {
   html = html.replace(/<link rel="stylesheet" href="app.css">/, () => `<style>\n${css}</style>`);
   html = html.replace(/<script type="module" src="src\/app.js"><\/script>/, () => `<script>\n${js.replace(/<\/script/gi, "<\\/script")}</script>`);
   if (html.includes('src="src/app.js"') || html.includes('href="app.css"')) throw new Error("index.html placeholders not found");
-  mkdirSync(join(ROOT, "dist"), { recursive: true });
-  const out = join(ROOT, "dist/dps-studio.html");
+  const libs = arg("--libs");
+  if (libs) {
+    const pack = { source: arg("--source") || "vestavěné", zip: readFileSync(resolve(libs)).toString("base64") };
+    html = html.replace(/<script>\n/, () => `<script>window.DPS_BUNDLED_LIBS = ${JSON.stringify(pack)};</script>\n<script>\n`);
+    if (!html.includes("DPS_BUNDLED_LIBS = ")) throw new Error("could not embed --libs");
+  }
+  const out = arg("--out") ? resolve(arg("--out")) : join(ROOT, "dist/dps-studio.html");
+  mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, html);
   console.log(`${relative(process.cwd(), out)} (${Math.round(html.length / 1024)} kB)`);
 }
