@@ -9,6 +9,7 @@
 //   part R1  R-EU_:0207/10  1k          # part <NAME> <deviceset>[:<device or package>] [value] [lib=..] [tech=..] [at=x,y,R90] [edge]
 //   part IO1 NE555:DIL8     lib=linear
 //   net VCC: R1.1 IO1.VCC IO1.4         # PART.PIN, PART.GATE.PIN or PART.<pad number>
+//   schema "KP.f3z"                     # parts/nets come from this drawn schematic, kept as the .sch
 //
 // Pins are symbol pin names; a pad number of the footprint works too. "GND" matches GND@1, GND@2 ...
 
@@ -60,6 +61,7 @@ export function parseDesign(text) {
   const d = {
     title: "",
     author: "", // "Příjmení_TŘÍDA" – written on the board (copper side) and the schematic
+    schematic: "", // file of the user's own schematic: used as the .sch output instead of a generated one
     board: { w: 70, h: 50, explicit: false },
     rules: { ...SCHOOL_RULES },
     parts: [],
@@ -78,6 +80,8 @@ export function parseDesign(text) {
     try {
       if (kw === "title" || kw === "název" || kw === "nazev") {
         d.title = rest.replace(/^"(.*)"$/, "$1");
+      } else if (/^(schema|schéma|schematic)$/.test(kw)) {
+        d.schematic = rest.replace(/^"(.*)"$/, "$1");
       } else if (/^(author|autor|jmeno|jméno|podpis)$/.test(kw)) {
         d.author = rest.replace(/^"(.*)"$/, "$1");
       } else if (kw === "board" || kw === "deska") {
@@ -117,7 +121,7 @@ export function parseDesign(text) {
         }
         for (const t of tokenize(m[2])) net.refs.push({ ref: t, line });
       } else {
-        throw new Error(`neznámý příkaz "${kw}" (povolené: title, author, board, rules, part, net)`);
+        throw new Error(`neznámý příkaz "${kw}" (povolené: title, author, board, rules, part, net, schema)`);
       }
     } catch (e) {
       d.errors.push({ line, msg: e.message });

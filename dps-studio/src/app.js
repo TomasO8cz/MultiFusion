@@ -3,7 +3,7 @@
 import { loadLibraryFile, buildCatalog, searchCatalog } from "./library.js";
 import { parseDesign, nextPartName, SCHOOL_RULES } from "./design.js";
 import { generateSteps } from "./generate.js";
-import { routedBoardSvg, schematicSvg } from "./preview.js";
+import { routedBoardSvg, schematicFileSvg } from "./preview.js";
 import { makeZip } from "./zip.js";
 import { buildPrompt, askClaude, extractDescription, MODEL } from "./ai.js";
 import { listStoredLibs, putStoredLib, deleteStoredLib, getSetting, setSetting, putTemplate, getTemplate } from "./store.js";
@@ -11,6 +11,7 @@ import { EXAMPLE_LIB_NAME, EXAMPLE_LIB, EXAMPLE_TEXT } from "./examples.js";
 import { fusionArchiveXml } from "./unzip.js";
 import { copperPdf, assemblyPdf, schematicPdf, PDF_NAMES } from "./pdf.js";
 import { buildF3z, inspectF3z } from "./f3z.js";
+import { hasDrawnSchematic, schematicToDesign } from "./fromsch.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -21,6 +22,8 @@ const state = {
   catalog: [],
   result: null,
   template: null, // {name, bytes}: the user's own .f3z, used as the shell of the .f3z output
+  schematics: new Map(), // file name -> .sch text of schematics the user drew (kept as drawn)
+  templates: new Map(), // file name -> .f3z bytes of dropped projects (this session)
   busy: false,
 };
 
@@ -51,6 +54,7 @@ async function onFiles(fileList) {
           try {
             const info = await inspectF3z(bytes);
             if (info.ok) {
+              state.templates.set(f.name, bytes);
               state.template = { name: f.name, bytes };
               await putTemplate(f.name, bytes);
               renderTemplate();
@@ -69,6 +73,7 @@ async function onFiles(fileList) {
       }
       for (const d of docs) {
         const r = addLibraryFile(d.name, d.text);
+        if (hasDrawnSchematic(d.text)) msgs.push({ cls: "ok", msg: `${d.name}: obsahuje nakreslené schéma – klikni u něj na „použít schéma“ a aplikace z něj udělá desku a PDF` });
         const n = r.libraries.reduce((s, l) => s + l.devicesets.size, 0);
         msgs.push({ cls: "ok", msg: `${d.name}: ${r.libraries.length} knihoven, ${n} součástek` });
         if (r.note) msgs.push({ cls: "warn", msg: r.note });
@@ -88,6 +93,26 @@ function renderTemplate() {
     : "Pro výstup <b>.f3z</b> přetáhni sem jakýkoli svůj elektronický projekt <b>.f3z</b> z Fusionu (poslouží jako šablona). Bez něj stáhneš .sch + .brd.";
 }
 
+function useSchematic(fileName) {
+  const f = state.files.get(fileName);
+  if (!f) return;
+  const cur = parseDesign($("editor").value);
+  const board = cur.board.explicit ? `${cur.board.w}x${cur.board.h}` : "70x50";
+  const r = schematicToDesign(f.text, fileName, { board, author: cur.author || $("set-author").value.trim() });
+  state.schematics.set(fileName, f.text);
+  // the .f3z the schematic came from is the right shell for the output
+  const base = fileName.replace(/ \(\d+\)$/, "");
+  if (state.templates.has(base)) state.template = { name: base, bytes: state.templates.get(base) };
+  renderTemplate();
+  $("editor").value = r.text;
+  saveText();
+  settingsFromText();
+  showMessages([
+    { cls: "ok", msg: `Převzato ze schématu: ${r.parts} součástek, ${r.nets} sítí. Zkontroluj rozměr desky a podpis nahoře a dej Vygenerovat.` },
+    ...r.warnings.map((w) => ({ cls: "warn", msg: w })),
+  ]);
+}
+
 function renderLibs() {
   const ul = $("lib-list");
   ul.innerHTML = "";
@@ -100,6 +125,14 @@ function renderLibs() {
     const li = document.createElement("li");
     const names = f.kind === "lbr" ? "" : ` <small>(${f.libraries.length} knihoven)</small>`;
     li.innerHTML = `<span title="${esc(fileName)}">${esc(fileName)}${names}<br><small>${n} součástek</small></span>`;
+    if (f.kind === "sch" && hasDrawnSchematic(f.text)) {
+      const use = document.createElement("button");
+      use.textContent = "použít schéma";
+      use.className = "use-sch";
+      use.title = "Vezme součástky a spoje z tohoto schématu; schéma zůstane, jak je, aplikace udělá desku, PDF a .f3z";
+      use.onclick = () => useSchematic(fileName);
+      li.appendChild(use);
+    }
     const del = document.createElement("button");
     del.textContent = "✕";
     del.title = "Odebrat knihovnu";
@@ -272,7 +305,10 @@ async function generateNow() {
   const t0 = Date.now();
   let res;
   try {
-    const it = generateSteps($("editor").value, state.libraries);
+    // a schematic named in the description but not used this session: take it from the libraries
+    const want = parseDesign($("editor").value).schematic;
+    if (want && !state.schematics.has(want) && state.files.has(want)) state.schematics.set(want, state.files.get(want).text);
+    const it = generateSteps($("editor").value, state.libraries, { schematics: state.schematics });
     for (;;) {
       const step = it.next();
       if (step.done) {
@@ -309,7 +345,7 @@ async function generateNow() {
   $("board-view").className = "view";
   $("board-view").innerHTML = routedBoardSvg(res.brd, res.missing);
   $("sch-view").className = "view";
-  $("sch-view").innerHTML = schematicSvg(res);
+  $("sch-view").innerHTML = schematicFileSvg(res.sch);
   renderBom(res.bom);
   const rt = res.routing;
   $("stats").textContent = `${res.design.board.w} × ${res.design.board.h} mm` + (rt ? ` · spoje ${Math.round(rt.length)} mm · propojky ${rt.jumpers.length}` : "");
@@ -380,7 +416,9 @@ function pdfs(r) {
 
 async function makeF3z(r) {
   if (!state.template) return null;
-  return buildF3z(state.template.bytes, { sch: r.sch, brd: r.brd, title: prettyName(r) });
+  // own schematic: keep the template's .fsch untouched when the schematic came from that project
+  const keepSch = r.ownSchematic && r.design.schematic.replace(/ \(\d+\)$/, "") === state.template.name;
+  return buildF3z(state.template.bytes, { sch: keepSch ? null : r.sch, brd: r.brd, title: prettyName(r) });
 }
 
 async function downloadF3z() {
@@ -479,6 +517,7 @@ const HELP = `
 <h3>1. Knihovny z Fusionu</h3>
 <p>Aplikace kreslí jen součástkami, které máš ve Fusionu – stejná pouzdra, značky i 3D modely.</p>
 <ul>
+<li><b>Máš schéma nakreslené ve Fusionu?</b> Přetáhni sem jeho <code>.f3z</code> a u souboru klikni na <b>použít schéma</b>. Aplikace vezme součástky a spoje, tvoje schéma nechá beze změny a udělá desku, PDF a <code>.f3z</code>.</li>
 <li><b>Nejrychleji:</b> přetáhni sem svůj projekt <code>.f3z</code> (ve Fusionu v Data Panelu pravým na návrh &gt; <b>Download</b> &gt; <code>.f3z</code>). Načtou se všechny knihovny, které v něm jsou, a projekt poslouží i jako šablona pro výstup <code>.f3z</code>.</li>
 <li>Nebo knihovnu: otevři ji ve Fusionu, <b>File &gt; Export</b> &gt; formát <b>EAGLE</b> (<code>.lbr</code>), a přetáhni sem.</li>
 </ul>

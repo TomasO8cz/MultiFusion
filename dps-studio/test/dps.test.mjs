@@ -241,3 +241,20 @@ test("f3z: a template project gets the generated schematic and board, the rest i
   const dd = await fusionArchiveXml(out); // still readable
   assert.equal(dd.length, 2);
 });
+
+test("own schematic: parts and nets come from a drawn schematic, which stays the .sch output", async () => {
+  const { schematicToDesign, hasDrawnSchematic } = await import("../src/fromsch.js");
+  // a drawn schematic: the generated KP 1/2 schematic plays the user's drawing
+  const base = generate(read("../examples/semafor_kp.txt"), schoolLibs(), { route: false });
+  assert.ok(hasDrawnSchematic(base.sch));
+  assert.ok(!hasDrawnSchematic(read("../examples/skolni_knihovny.sch")));
+  const d = schematicToDesign(base.sch, "moje.f3z", { board: "45x55", author: "Novak_ME3A" });
+  assert.equal(d.parts, 23);
+  const libs = loadLibraryFile("moje.f3z", base.sch).libraries;
+  const r = generate(d.text, libs, { schematics: new Map([["moje.f3z", base.sch]]), candidates: 1 });
+  assert.ok(r.ok, JSON.stringify(r.errors));
+  assert.equal(r.sch, base.sch, "schematic kept byte for byte");
+  assert.deepEqual(checkConsistency(r.sch, r.brd), []);
+  const missing = generate(d.text, libs, { route: false });
+  assert.ok(missing.errors.some((e) => /není nahrané/.test(e.msg)));
+});

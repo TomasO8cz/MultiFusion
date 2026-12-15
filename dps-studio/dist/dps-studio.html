@@ -110,6 +110,7 @@ input[type="number"] { width: 64px; }
 }
 .lib-list li small { color: var(--muted); }
 .lib-list button { padding: 0 6px; border: none; color: var(--muted); }
+.lib-list button.use-sch { border: 1px solid var(--accent); color: var(--accent); border-radius: 4px; font-size: 12px; margin-right: 4px; white-space: nowrap; }
 
 #search { width: 100%; }
 .results { list-style: none; padding: 0; margin: 0; overflow: auto; flex: 1; min-height: 80px; }
@@ -1000,6 +1001,7 @@ const { MIL } = __m1;
 //   part R1  R-EU_:0207/10  1k          # part <NAME> <deviceset>[:<device or package>] [value] [lib=..] [tech=..] [at=x,y,R90] [edge]
 //   part IO1 NE555:DIL8     lib=linear
 //   net VCC: R1.1 IO1.VCC IO1.4         # PART.PIN, PART.GATE.PIN or PART.<pad number>
+//   schema "KP.f3z"                     # parts/nets come from this drawn schematic, kept as the .sch
 //
 // Pins are symbol pin names; a pad number of the footprint works too. "GND" matches GND@1, GND@2 ...
 
@@ -1049,6 +1051,7 @@ function parseDesign(text) {
   const d = {
     title: "",
     author: "", // "Příjmení_TŘÍDA" – written on the board (copper side) and the schematic
+    schematic: "", // file of the user's own schematic: used as the .sch output instead of a generated one
     board: { w: 70, h: 50, explicit: false },
     rules: { ...SCHOOL_RULES },
     parts: [],
@@ -1067,6 +1070,8 @@ function parseDesign(text) {
     try {
       if (kw === "title" || kw === "název" || kw === "nazev") {
         d.title = rest.replace(/^"(.*)"$/, "$1");
+      } else if (/^(schema|schéma|schematic)$/.test(kw)) {
+        d.schematic = rest.replace(/^"(.*)"$/, "$1");
       } else if (/^(author|autor|jmeno|jméno|podpis)$/.test(kw)) {
         d.author = rest.replace(/^"(.*)"$/, "$1");
       } else if (kw === "board" || kw === "deska") {
@@ -1106,7 +1111,7 @@ function parseDesign(text) {
         }
         for (const t of tokenize(m[2])) net.refs.push({ ref: t, line });
       } else {
-        throw new Error(`neznámý příkaz "${kw}" (povolené: title, author, board, rules, part, net)`);
+        throw new Error(`neznámý příkaz "${kw}" (povolené: title, author, board, rules, part, net, schema)`);
       }
     } catch (e) {
       d.errors.push({ line, msg: e.message });
@@ -3458,7 +3463,8 @@ const better = (a, b) => {
 };
 
 /**
- * opts: { route = true, candidates = 3 (annealed placements tried besides the greedy one), seed = 1 }
+ * opts: { route = true, candidates = 3 (annealed placements tried besides the greedy one), seed = 1,
+ *         schematics: Map(file -> .sch text) for designs taken from the user's own schematic }
  * @returns {{ design, ok, errors, warnings, sch?, brd?, bom?, bomCsv?, layout?, placements?, airwires?, routing?, author?, dims?, name }}
  */
 function* generateSteps(text, libraries, opts = {}) {
@@ -3466,6 +3472,10 @@ function* generateSteps(text, libraries, opts = {}) {
   const design = resolveDesign(parseDesign(text), libraries);
   const name = fileBaseName(design.title);
   const res = { design, name, errors: design.errors, warnings: design.warnings, ok: false };
+  const own = design.schematic ? opts.schematics?.get(design.schematic) : null;
+  if (design.schematic && !own) {
+    design.errors.push({ line: 0, msg: `schéma „${design.schematic}“ není nahrané – přetáhni ho znovu do pole Knihovny` });
+  }
   if (design.errors.length || !design.resolved.parts.length) {
     if (!design.errors.length) design.errors.push({ line: 0, msg: "popis neobsahuje žádnou součástku (part …)" });
     return res;
@@ -3519,15 +3529,16 @@ function* generateSteps(text, libraries, opts = {}) {
     if (routing.jumpers.length) design.warnings.push({ line: 0, msg: `použito ${routing.jumpers.length} drátových propojek (vrstva Top, rovné)` });
     for (const e of routing.drc.slice(0, 5)) design.warnings.push({ line: 0, msg: `kontrola izolačních mezer: ${e}` });
   }
-  const layout = layoutSchematic(design.resolved);
+  const layout = own ? null : layoutSchematic(design.resolved);
   res.layout = layout;
+  res.ownSchematic = !!own;
   res.placements = placements;
   res.routing = routing;
   res.author = author;
   res.dims = dims;
   res.airwires = airwires(design.resolved, placements);
   res.missing = missingAirwires(design, placements, routing);
-  res.sch = writeSchematic(design, layout);
+  res.sch = own || writeSchematic(design, layout);
   const texts = author ? [{ text: author.text, x: author.x, y: author.y, size: author.size, layer: 20 }] : [];
   res.brd = writeBoard(design, placements, { texts, dims, routing });
   for (const p of checkConsistency(res.sch, res.brd)) {
@@ -4014,7 +4025,7 @@ const __m15 = (() => {
 const { kids } = __m0;
 const { BBox, arcPoints, parseRot, xform } = __m1;
 const { padWorld } = __m4;
-const { boardScene, layoutText, sceneBounds } = __m14;
+const { boardScene, schematicScene, layoutText, sceneBounds } = __m14;
 const { EM_PER_SIZE } = __m11;
 // SVG previews of the generated board (placement + airwires) and schematic.
 
@@ -4210,7 +4221,37 @@ function routedBoardSvg(brdText, unrouted = []) {
   return s + "</svg>";
 }
 
-return { boardSvg, schematicSvg, routedBoardSvg };
+/** The schematic as it is in the .sch file (generated or the user's own drawing). */
+function schematicFileSvg(schText) {
+  const colors = { 91: "#1a7f37", 94: "#8b1a1a", 95: "#333", 96: "#333", 97: "#555", 98: "#555" };
+  const scene = schematicScene(schText).filter((it) => colors[it.layer]);
+  const [x1, y1, x2, y2] = sceneBounds(scene);
+  const m = 4;
+  const vb = [x1 - m, -(y2 + m), x2 - x1 + 2 * m, y2 - y1 + 2 * m];
+  const P = (pts) => pts.map(([x, y]) => `${n(x)},${n(-y)}`).join(" ");
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.map(n).join(" ")}" class="sch-svg" font-family="Helvetica, Arial, sans-serif">`;
+  s += `<rect x="${n(vb[0])}" y="${n(vb[1])}" width="${n(vb[2])}" height="${n(vb[3])}" fill="#fffdf7"/>`;
+  for (const it of scene) {
+    const c = colors[it.layer];
+    if (it.t === "line") s += `<polyline points="${P(it.pts)}" fill="none" stroke="${c}" stroke-width="${n(Math.max(it.w, 0.15))}" stroke-linecap="round"/>`;
+    else if (it.t === "poly") s += `<polygon points="${P(it.pts)}" fill="${c}"/>`;
+    else if (it.t === "circle") s += it.w > 0 ? `<circle cx="${n(it.x)}" cy="${n(-it.y)}" r="${n(it.r)}" fill="none" stroke="${c}" stroke-width="${n(it.w)}"/>` : `<circle cx="${n(it.x)}" cy="${n(-it.y)}" r="${n(it.r)}" fill="${c}"/>`;
+    else if (it.t === "text") {
+      const L = layoutText(it);
+      let { x, y, gx, gy, vx, vy } = L;
+      if (gx * vy - gy * vx < 0) {
+        x += gx * L.w;
+        y += gy * L.w;
+        gx = -gx;
+        gy = -gy;
+      }
+      s += `<text transform="matrix(${n(gx)} ${n(-gy)} ${n(-vx)} ${n(vy)} ${n(x)} ${n(-y)})" font-size="${n(it.size * EM_PER_SIZE)}" fill="${c}">${esc(it.s)}</text>`;
+    }
+  }
+  return s + "</svg>";
+}
+
+return { boardSvg, schematicSvg, routedBoardSvg, schematicFileSvg };
 })();
 // ---- src/zip.js
 const __m16 = (() => {
@@ -5031,7 +5072,8 @@ function renameDescription(json, title) {
 }
 
 /**
- * Build a new .f3z from a template .f3z and the generated .sch/.brd XML.
+ * Build a new .f3z from a template .f3z and the generated .sch/.brd XML. sch = null keeps the
+ * template's schematic (the user drew it himself and the board was made from it).
  * @returns {Promise<Uint8Array>}
  */
 async function buildF3z(templateBytes, { sch, brd, title }) {
@@ -5039,7 +5081,7 @@ async function buildF3z(templateBytes, { sch, brd, title }) {
   const out = [];
   for (const e of zipEntries(b)) {
     if (e.name.endsWith("/")) out.push({ name: e.name, data: new Uint8Array(0) });
-    else if (/\.fsch$/i.test(e.name)) out.push(await packed(e.name, await replaceInner(await zipRead(b, e), ".sch", sch)));
+    else if (/\.fsch$/i.test(e.name) && sch) out.push(await packed(e.name, await replaceInner(await zipRead(b, e), ".sch", sch)));
     else if (/\.fbrd$/i.test(e.name)) out.push(await packed(e.name, await replaceInner(await zipRead(b, e), ".brd", brd)));
     else if (e.name === "DesignDescription.json" && title) out.push(await packed(e.name, enc.encode(renameDescription(dec.decode(await zipRead(b, e)), title))));
     else out.push(copied(b, e));
@@ -5049,12 +5091,80 @@ async function buildF3z(templateBytes, { sch, brd, title }) {
 
 return { inspectF3z, buildF3z };
 })();
-// ---- src/app.js
+// ---- src/fromsch.js
 const __m23 = (() => {
+const { parseXml, kid, kids, path } = __m0;
+// "I have my own schematic": read parts and nets from a schematic drawn in Fusion (.sch, or the
+// .sch inside a .f3z) and turn them into the circuit description. The board, the PDFs and the
+// .f3z are then made from it, while the schematic itself stays exactly as drawn.
+
+const needsQuotes = (s) => s === "" || /[\s"'#]|\/\//.test(s);
+const q = (s) => (needsQuotes(s) ? `"${String(s).replace(/"/g, "")}"` : s);
+
+/** Does this EAGLE XML text hold a drawn schematic (parts placed on a sheet)? */
+function hasDrawnSchematic(text) {
+  if (!/<schematic[\s>]/.test(text) || !/<instance\s/.test(text)) return false;
+  try {
+    const sch = path(parseXml(text), "drawing/schematic");
+    return kids(kid(sch, "parts"), "part").length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Schematic XML -> { text, parts, nets, warnings }. `fileName` is remembered in the description
+ * ("schema <file>") so that the generator uses this very schematic as the .sch output.
+ * opts: { board: "70x50", author: "" }
+ */
+function schematicToDesign(schText, fileName, opts = {}) {
+  const sch = path(parseXml(schText), "drawing/schematic");
+  if (!sch) throw new Error(`${fileName}: neobsahuje schéma`);
+  const warnings = [];
+  const lines = [];
+  const title = String(fileName).replace(/^.*[\\/]/, "").replace(/\.(sch|f3z)(\s*\(\d+\))?$/i, "").replace(/^ExtFile\..*$/, "") || "Moje schéma";
+  lines.push(`# Zapojení převzaté z tvého schématu – schéma zůstane, jak jsi ho nakreslil.`);
+  lines.push(`# Doplň rozměr desky, podpis a případně pevné pozice (at=x,y) a dej Vygenerovat.`);
+  lines.push(`title ${title}`);
+  lines.push(`schema ${q(fileName)}`);
+  if (opts.author) lines.push(`author ${opts.author}`);
+  lines.push(`board ${opts.board || "70x50"}`);
+  lines.push(`rules school`);
+  lines.push("");
+  const parts = kids(kid(sch, "parts"), "part");
+  for (const p of parts) {
+    const a = p.attrs;
+    if (a.name !== a.name.toUpperCase()) warnings.push(`${a.name}: ve Fusionu přejmenuj na velká písmena (${a.name.toUpperCase()}), jinak se deska se schématem nespáruje`);
+    let line = `part ${q(a.name)} ${q(`${a.deviceset}:${a.device || ""}`)}`;
+    if (a.value !== undefined) line += ` ${q(`value=${a.value}`)}`;
+    line += ` ${q(`lib=${a.library}`)}`;
+    if (a.technology) line += ` ${q(`tech=${a.technology}`)}`;
+    lines.push(line);
+  }
+  lines.push("");
+  let nets = 0;
+  for (const sheet of kids(kid(sch, "sheets"), "sheet")) {
+    for (const n of kids(kid(sheet, "nets"), "net")) {
+      const refs = [];
+      for (const seg of kids(n, "segment")) {
+        for (const r of kids(seg, "pinref")) refs.push(`${q(`${r.attrs.part}.${r.attrs.gate}.${r.attrs.pin}`)}`);
+      }
+      if (!refs.length) continue;
+      lines.push(`net ${q(n.attrs.name)}: ${[...new Set(refs)].join(" ")}`);
+      nets++;
+    }
+  }
+  return { text: lines.join("\n") + "\n", parts: parts.length, nets, warnings, title };
+}
+
+return { hasDrawnSchematic, schematicToDesign };
+})();
+// ---- src/app.js
+const __m24 = (() => {
 const { loadLibraryFile, buildCatalog, searchCatalog } = __m2;
 const { parseDesign, nextPartName, SCHOOL_RULES } = __m3;
 const { generateSteps } = __m13;
-const { routedBoardSvg, schematicSvg } = __m15;
+const { routedBoardSvg, schematicFileSvg } = __m15;
 const { makeZip } = __m16;
 const { buildPrompt, askClaude, extractDescription, MODEL } = __m17;
 const { listStoredLibs, putStoredLib, deleteStoredLib, getSetting, setSetting, putTemplate, getTemplate } = __m18;
@@ -5062,7 +5172,9 @@ const { EXAMPLE_LIB_NAME, EXAMPLE_LIB, EXAMPLE_TEXT } = __m19;
 const { fusionArchiveXml } = __m20;
 const { copperPdf, assemblyPdf, schematicPdf, PDF_NAMES } = __m21;
 const { buildF3z, inspectF3z } = __m22;
+const { hasDrawnSchematic, schematicToDesign } = __m23;
 // DPS Studio – browser UI.
+
 
 
 
@@ -5083,6 +5195,8 @@ const state = {
   catalog: [],
   result: null,
   template: null, // {name, bytes}: the user's own .f3z, used as the shell of the .f3z output
+  schematics: new Map(), // file name -> .sch text of schematics the user drew (kept as drawn)
+  templates: new Map(), // file name -> .f3z bytes of dropped projects (this session)
   busy: false,
 };
 
@@ -5113,6 +5227,7 @@ async function onFiles(fileList) {
           try {
             const info = await inspectF3z(bytes);
             if (info.ok) {
+              state.templates.set(f.name, bytes);
               state.template = { name: f.name, bytes };
               await putTemplate(f.name, bytes);
               renderTemplate();
@@ -5131,6 +5246,7 @@ async function onFiles(fileList) {
       }
       for (const d of docs) {
         const r = addLibraryFile(d.name, d.text);
+        if (hasDrawnSchematic(d.text)) msgs.push({ cls: "ok", msg: `${d.name}: obsahuje nakreslené schéma – klikni u něj na „použít schéma“ a aplikace z něj udělá desku a PDF` });
         const n = r.libraries.reduce((s, l) => s + l.devicesets.size, 0);
         msgs.push({ cls: "ok", msg: `${d.name}: ${r.libraries.length} knihoven, ${n} součástek` });
         if (r.note) msgs.push({ cls: "warn", msg: r.note });
@@ -5150,6 +5266,26 @@ function renderTemplate() {
     : "Pro výstup <b>.f3z</b> přetáhni sem jakýkoli svůj elektronický projekt <b>.f3z</b> z Fusionu (poslouží jako šablona). Bez něj stáhneš .sch + .brd.";
 }
 
+function useSchematic(fileName) {
+  const f = state.files.get(fileName);
+  if (!f) return;
+  const cur = parseDesign($("editor").value);
+  const board = cur.board.explicit ? `${cur.board.w}x${cur.board.h}` : "70x50";
+  const r = schematicToDesign(f.text, fileName, { board, author: cur.author || $("set-author").value.trim() });
+  state.schematics.set(fileName, f.text);
+  // the .f3z the schematic came from is the right shell for the output
+  const base = fileName.replace(/ \(\d+\)$/, "");
+  if (state.templates.has(base)) state.template = { name: base, bytes: state.templates.get(base) };
+  renderTemplate();
+  $("editor").value = r.text;
+  saveText();
+  settingsFromText();
+  showMessages([
+    { cls: "ok", msg: `Převzato ze schématu: ${r.parts} součástek, ${r.nets} sítí. Zkontroluj rozměr desky a podpis nahoře a dej Vygenerovat.` },
+    ...r.warnings.map((w) => ({ cls: "warn", msg: w })),
+  ]);
+}
+
 function renderLibs() {
   const ul = $("lib-list");
   ul.innerHTML = "";
@@ -5162,6 +5298,14 @@ function renderLibs() {
     const li = document.createElement("li");
     const names = f.kind === "lbr" ? "" : ` <small>(${f.libraries.length} knihoven)</small>`;
     li.innerHTML = `<span title="${esc(fileName)}">${esc(fileName)}${names}<br><small>${n} součástek</small></span>`;
+    if (f.kind === "sch" && hasDrawnSchematic(f.text)) {
+      const use = document.createElement("button");
+      use.textContent = "použít schéma";
+      use.className = "use-sch";
+      use.title = "Vezme součástky a spoje z tohoto schématu; schéma zůstane, jak je, aplikace udělá desku, PDF a .f3z";
+      use.onclick = () => useSchematic(fileName);
+      li.appendChild(use);
+    }
     const del = document.createElement("button");
     del.textContent = "✕";
     del.title = "Odebrat knihovnu";
@@ -5334,7 +5478,10 @@ async function generateNow() {
   const t0 = Date.now();
   let res;
   try {
-    const it = generateSteps($("editor").value, state.libraries);
+    // a schematic named in the description but not used this session: take it from the libraries
+    const want = parseDesign($("editor").value).schematic;
+    if (want && !state.schematics.has(want) && state.files.has(want)) state.schematics.set(want, state.files.get(want).text);
+    const it = generateSteps($("editor").value, state.libraries, { schematics: state.schematics });
     for (;;) {
       const step = it.next();
       if (step.done) {
@@ -5371,7 +5518,7 @@ async function generateNow() {
   $("board-view").className = "view";
   $("board-view").innerHTML = routedBoardSvg(res.brd, res.missing);
   $("sch-view").className = "view";
-  $("sch-view").innerHTML = schematicSvg(res);
+  $("sch-view").innerHTML = schematicFileSvg(res.sch);
   renderBom(res.bom);
   const rt = res.routing;
   $("stats").textContent = `${res.design.board.w} × ${res.design.board.h} mm` + (rt ? ` · spoje ${Math.round(rt.length)} mm · propojky ${rt.jumpers.length}` : "");
@@ -5442,7 +5589,9 @@ function pdfs(r) {
 
 async function makeF3z(r) {
   if (!state.template) return null;
-  return buildF3z(state.template.bytes, { sch: r.sch, brd: r.brd, title: prettyName(r) });
+  // own schematic: keep the template's .fsch untouched when the schematic came from that project
+  const keepSch = r.ownSchematic && r.design.schematic.replace(/ \(\d+\)$/, "") === state.template.name;
+  return buildF3z(state.template.bytes, { sch: keepSch ? null : r.sch, brd: r.brd, title: prettyName(r) });
 }
 
 async function downloadF3z() {
@@ -5541,6 +5690,7 @@ const HELP = `
 <h3>1. Knihovny z Fusionu</h3>
 <p>Aplikace kreslí jen součástkami, které máš ve Fusionu – stejná pouzdra, značky i 3D modely.</p>
 <ul>
+<li><b>Máš schéma nakreslené ve Fusionu?</b> Přetáhni sem jeho <code>.f3z</code> a u souboru klikni na <b>použít schéma</b>. Aplikace vezme součástky a spoje, tvoje schéma nechá beze změny a udělá desku, PDF a <code>.f3z</code>.</li>
 <li><b>Nejrychleji:</b> přetáhni sem svůj projekt <code>.f3z</code> (ve Fusionu v Data Panelu pravým na návrh &gt; <b>Download</b> &gt; <code>.f3z</code>). Načtou se všechny knihovny, které v něm jsou, a projekt poslouží i jako šablona pro výstup <code>.f3z</code>.</li>
 <li>Nebo knihovnu: otevři ji ve Fusionu, <b>File &gt; Export</b> &gt; formát <b>EAGLE</b> (<code>.lbr</code>), a přetáhni sem.</li>
 </ul>

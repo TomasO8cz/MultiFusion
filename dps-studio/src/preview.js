@@ -3,7 +3,7 @@
 import { kids } from "./xml.js";
 import { BBox, arcPoints, parseRot, xform } from "./geometry.js";
 import { padWorld } from "./placer.js";
-import { boardScene, layoutText, sceneBounds } from "./render.js";
+import { boardScene, schematicScene, layoutText, sceneBounds } from "./render.js";
 import { EM_PER_SIZE } from "./font.js";
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -190,6 +190,36 @@ export function routedBoardSvg(brdText, unrouted = []) {
   }
   for (const a of unrouted) {
     s += `<line x1="${n(a.a[0])}" y1="${n(-a.a[1])}" x2="${n(a.b[0])}" y2="${n(-a.b[1])}" stroke="#e0a100" stroke-width="0.25" stroke-dasharray="0.8 0.5"/>`;
+  }
+  return s + "</svg>";
+}
+
+/** The schematic as it is in the .sch file (generated or the user's own drawing). */
+export function schematicFileSvg(schText) {
+  const colors = { 91: "#1a7f37", 94: "#8b1a1a", 95: "#333", 96: "#333", 97: "#555", 98: "#555" };
+  const scene = schematicScene(schText).filter((it) => colors[it.layer]);
+  const [x1, y1, x2, y2] = sceneBounds(scene);
+  const m = 4;
+  const vb = [x1 - m, -(y2 + m), x2 - x1 + 2 * m, y2 - y1 + 2 * m];
+  const P = (pts) => pts.map(([x, y]) => `${n(x)},${n(-y)}`).join(" ");
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.map(n).join(" ")}" class="sch-svg" font-family="Helvetica, Arial, sans-serif">`;
+  s += `<rect x="${n(vb[0])}" y="${n(vb[1])}" width="${n(vb[2])}" height="${n(vb[3])}" fill="#fffdf7"/>`;
+  for (const it of scene) {
+    const c = colors[it.layer];
+    if (it.t === "line") s += `<polyline points="${P(it.pts)}" fill="none" stroke="${c}" stroke-width="${n(Math.max(it.w, 0.15))}" stroke-linecap="round"/>`;
+    else if (it.t === "poly") s += `<polygon points="${P(it.pts)}" fill="${c}"/>`;
+    else if (it.t === "circle") s += it.w > 0 ? `<circle cx="${n(it.x)}" cy="${n(-it.y)}" r="${n(it.r)}" fill="none" stroke="${c}" stroke-width="${n(it.w)}"/>` : `<circle cx="${n(it.x)}" cy="${n(-it.y)}" r="${n(it.r)}" fill="${c}"/>`;
+    else if (it.t === "text") {
+      const L = layoutText(it);
+      let { x, y, gx, gy, vx, vy } = L;
+      if (gx * vy - gy * vx < 0) {
+        x += gx * L.w;
+        y += gy * L.w;
+        gx = -gx;
+        gy = -gy;
+      }
+      s += `<text transform="matrix(${n(gx)} ${n(-gy)} ${n(-vx)} ${n(vy)} ${n(x)} ${n(-y)})" font-size="${n(it.size * EM_PER_SIZE)}" fill="${c}">${esc(it.s)}</text>`;
+    }
   }
   return s + "</svg>";
 }

@@ -90,7 +90,8 @@ function renameDescription(json, title) {
 }
 
 /**
- * Build a new .f3z from a template .f3z and the generated .sch/.brd XML.
+ * Build a new .f3z from a template .f3z and the generated .sch/.brd XML. sch = null keeps the
+ * template's schematic (the user drew it himself and the board was made from it).
  * @returns {Promise<Uint8Array>}
  */
 export async function buildF3z(templateBytes, { sch, brd, title }) {
@@ -98,7 +99,7 @@ export async function buildF3z(templateBytes, { sch, brd, title }) {
   const out = [];
   for (const e of zipEntries(b)) {
     if (e.name.endsWith("/")) out.push({ name: e.name, data: new Uint8Array(0) });
-    else if (/\.fsch$/i.test(e.name)) out.push(await packed(e.name, await replaceInner(await zipRead(b, e), ".sch", sch)));
+    else if (/\.fsch$/i.test(e.name) && sch) out.push(await packed(e.name, await replaceInner(await zipRead(b, e), ".sch", sch)));
     else if (/\.fbrd$/i.test(e.name)) out.push(await packed(e.name, await replaceInner(await zipRead(b, e), ".brd", brd)));
     else if (e.name === "DesignDescription.json" && title) out.push(await packed(e.name, enc.encode(renameDescription(dec.decode(await zipRead(b, e)), title))));
     else out.push(copied(b, e));

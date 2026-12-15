@@ -103,6 +103,7 @@ input[type="number"] { width: 64px; }
 }
 .lib-list li small { color: var(--muted); }
 .lib-list button { padding: 0 6px; border: none; color: var(--muted); }
+.lib-list button.use-sch { border: 1px solid var(--accent); color: var(--accent); border-radius: 4px; font-size: 12px; margin-right: 4px; white-space: nowrap; }
 
 #search { width: 100%; }
 .results { list-style: none; padding: 0; margin: 0; overflow: auto; flex: 1; min-height: 80px; }

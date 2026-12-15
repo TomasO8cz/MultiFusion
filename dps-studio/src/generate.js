@@ -32,7 +32,8 @@ const better = (a, b) => {
 };
 
 /**
- * opts: { route = true, candidates = 3 (annealed placements tried besides the greedy one), seed = 1 }
+ * opts: { route = true, candidates = 3 (annealed placements tried besides the greedy one), seed = 1,
+ *         schematics: Map(file -> .sch text) for designs taken from the user's own schematic }
  * @returns {{ design, ok, errors, warnings, sch?, brd?, bom?, bomCsv?, layout?, placements?, airwires?, routing?, author?, dims?, name }}
  */
 export function* generateSteps(text, libraries, opts = {}) {
@@ -40,6 +41,10 @@ export function* generateSteps(text, libraries, opts = {}) {
   const design = resolveDesign(parseDesign(text), libraries);
   const name = fileBaseName(design.title);
   const res = { design, name, errors: design.errors, warnings: design.warnings, ok: false };
+  const own = design.schematic ? opts.schematics?.get(design.schematic) : null;
+  if (design.schematic && !own) {
+    design.errors.push({ line: 0, msg: `schéma „${design.schematic}“ není nahrané – přetáhni ho znovu do pole Knihovny` });
+  }
   if (design.errors.length || !design.resolved.parts.length) {
     if (!design.errors.length) design.errors.push({ line: 0, msg: "popis neobsahuje žádnou součástku (part …)" });
     return res;
@@ -93,15 +98,16 @@ export function* generateSteps(text, libraries, opts = {}) {
     if (routing.jumpers.length) design.warnings.push({ line: 0, msg: `použito ${routing.jumpers.length} drátových propojek (vrstva Top, rovné)` });
     for (const e of routing.drc.slice(0, 5)) design.warnings.push({ line: 0, msg: `kontrola izolačních mezer: ${e}` });
   }
-  const layout = layoutSchematic(design.resolved);
+  const layout = own ? null : layoutSchematic(design.resolved);
   res.layout = layout;
+  res.ownSchematic = !!own;
   res.placements = placements;
   res.routing = routing;
   res.author = author;
   res.dims = dims;
   res.airwires = airwires(design.resolved, placements);
   res.missing = missingAirwires(design, placements, routing);
-  res.sch = writeSchematic(design, layout);
+  res.sch = own || writeSchematic(design, layout);
   const texts = author ? [{ text: author.text, x: author.x, y: author.y, size: author.size, layer: 20 }] : [];
   res.brd = writeBoard(design, placements, { texts, dims, routing });
   for (const p of checkConsistency(res.sch, res.brd)) {
