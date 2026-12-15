@@ -1,33 +1,33 @@
-# Ukázka se školními knihovnami (PaJa, GM99, gme_diody, Kondenzátory)
+# Ukázka se školními knihovnami z library.io (PaJa, GM99, gme_diody, Kondenzátory)
 # Zapojení = kontrolní práce "KP 1/2" (tři LED, zenerky, BC547/BC640)
 title KP 1_2 semafor
 author Prijmeni_TRIDA
 board 45x55
 rules school
 
-part K1 ARK500/2 at=22.86,5.08,R180      # svorkovnice u spodní hrany
-part C1 ELEKTROLITICKY:RM2,5-5 1M
-part T1 BC547B BC547
-part T2 BC547B BC547
-part T3 BC640
-part D1 1N4007
-part D2 1N4007
-part D3 1N4007
-part D4 1N4007
-part D5 1N5819
-part D6 D-ZENEROVA:_1,3W_BZX85V BZX85/10V
-part D7 D-ZENEROVA:_1,3W_BZX85V BZX85/12V
-part R1 R:_10 3K3
-part R2 R:_10 100K
-part R3 R:_10 2K2
-part R4 R:_10 2K2
-part R5 R:_10 2K2
-part R6 R:_10 2K2
-part R7 R:_10 2K2
-part R8 R:_10 2K2
-part LED1 LED_5 RED at=10.16,49.53       # pozice LED dané zadáním (kóty 10 / 13 / 13)
-part LED2 LED_5 YELLOW at=22.86,49.53
-part LED3 LED_5 GREEN at=35.56,49.53
+part K1 ARK500/2 at=22.86,5.08,R180 lib=#PaJa_92      # svorkovnice u spodní hrany
+part C1 ELEKTROLITICKY:RM2,5-5 1M lib=#Kondenzatory
+part T1 BC547B BC547 lib=#_GM99
+part T2 BC547B BC547 lib=#_GM99
+part T3 BC640 lib=#PaJa_10
+part D1 1N4007 lib=#PaJa_10
+part D2 1N4007 lib=#PaJa_10
+part D3 1N4007 lib=#PaJa_10
+part D4 1N4007 lib=#PaJa_10
+part D5 1N5819 lib=gme_diody
+part D6 D-ZENEROVA:_1,3W_BZX85V BZX85/10V lib=#PaJa_22
+part D7 D-ZENEROVA:_1,3W_BZX85V BZX85/12V lib=#PaJa_22
+part R1 R:_10 3K3 lib=#PaJa_16
+part R2 R:_10 100K lib=#PaJa_16
+part R3 R:_10 2K2 lib=#PaJa_16
+part R4 R:_10 2K2 lib=#PaJa_16
+part R5 R:_10 2K2 lib=#PaJa_16
+part R6 R:_10 2K2 lib=#PaJa_16
+part R7 R:_10 2K2 lib=#PaJa_16
+part R8 R:_10 2K2 lib=#PaJa_16
+part LED1 LED_5 RED at=10.16,49.53 lib=#PaJa_10      # pozice LED dané zadáním (kóty 10 / 13 / 13)
+part LED2 LED_5 YELLOW at=22.86,49.53 lib=#PaJa_10
+part LED3 LED_5 GREEN at=35.56,49.53 lib=#PaJa_10
 
 net +U: K1.K2 C1.+ LED1.A LED2.A T3.E D2.A R8.2
 net GND: K1.K1 C1.- T1.E T2.E R5.1 LED3.K D7.A

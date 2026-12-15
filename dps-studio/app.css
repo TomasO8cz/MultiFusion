@@ -171,3 +171,4 @@ table.bom th { background: #f7f5f0; position: sticky; top: 0; }
   .layout { grid-template-columns: 1fr; }
   #editor { min-height: 320px; }
 }
+a.bookmarklet { display: inline-block; padding: 1px 8px; border: 1px solid var(--accent); border-radius: 4px; color: var(--accent); text-decoration: none; cursor: grab; white-space: nowrap; }

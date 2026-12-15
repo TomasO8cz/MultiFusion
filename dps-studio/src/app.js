@@ -7,11 +7,12 @@ import { routedBoardSvg, schematicFileSvg } from "./preview.js";
 import { makeZip } from "./zip.js";
 import { buildPrompt, askClaude, extractDescription, MODEL } from "./ai.js";
 import { listStoredLibs, putStoredLib, deleteStoredLib, getSetting, setSetting, putTemplate, getTemplate } from "./store.js";
-import { EXAMPLE_LIB_NAME, EXAMPLE_LIB, EXAMPLE_TEXT } from "./examples.js";
+import { EXAMPLE_TEXT } from "./examples.js";
 import { fusionArchiveXml } from "./unzip.js";
 import { copperPdf, assemblyPdf, schematicPdf, PDF_NAMES } from "./pdf.js";
 import { buildF3z, inspectF3z } from "./f3z.js";
 import { hasDrawnSchematic, schematicToDesign } from "./fromsch.js";
+import { libraryIoBookmarklet } from "./libraryio.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -47,7 +48,12 @@ async function onFiles(fileList) {
   for (const f of fileList) {
     try {
       let docs;
-      if (/\.(f3z|fsch|fbrd|flbr|fprj)$/i.test(f.name)) {
+      if (/\.zip$/i.test(f.name)) {
+        // a plain .zip of libraries (e.g. everything downloaded from library.io): one entry per file
+        const all = await fusionArchiveXml(new Uint8Array(await f.arrayBuffer()));
+        docs = all.filter((d) => /\.(sch|lbr)$/i.test(d.name));
+        if (!docs.length) throw new Error("v archivu není žádná knihovna .lbr ani schéma .sch");
+      } else if (/\.(f3z|fsch|fbrd|flbr|fprj)$/i.test(f.name)) {
         // Fusion archive: take the EAGLE XML inside (a .sch carries symbols + packages, so prefer it)
         const bytes = new Uint8Array(await f.arrayBuffer());
         if (/\.f3z$/i.test(f.name)) {
@@ -71,13 +77,20 @@ async function onFiles(fileList) {
       } else {
         docs = [{ name: f.name, text: await f.text() }];
       }
+      const many = docs.length > 5;
+      let total = 0;
       for (const d of docs) {
         const r = addLibraryFile(d.name, d.text);
+        if (many) {
+          total += r.libraries.reduce((s, l) => s + l.devicesets.size, 0);
+          continue;
+        }
         if (hasDrawnSchematic(d.text)) msgs.push({ cls: "ok", msg: `${d.name}: obsahuje nakreslené schéma – klikni u něj na „použít schéma“ a aplikace z něj udělá desku a PDF` });
         const n = r.libraries.reduce((s, l) => s + l.devicesets.size, 0);
         msgs.push({ cls: "ok", msg: `${d.name}: ${r.libraries.length} knihoven, ${n} součástek` });
         if (r.note) msgs.push({ cls: "warn", msg: r.note });
       }
+      if (many) msgs.push({ cls: "ok", msg: `${f.name}: ${docs.length} knihoven, ${total} součástek – uloženo v aplikaci (v tomto prohlížeči)` });
     } catch (e) {
       msgs.push({ cls: "err", msg: `${f.name}: ${e.message}` });
     }
@@ -124,7 +137,7 @@ function renderLibs() {
     const n = f.libraries.reduce((s, l) => s + l.devicesets.size, 0);
     const li = document.createElement("li");
     const names = f.kind === "lbr" ? "" : ` <small>(${f.libraries.length} knihoven)</small>`;
-    li.innerHTML = `<span title="${esc(fileName)}">${esc(fileName)}${names}<br><small>${n} součástek</small></span>`;
+    li.innerHTML = `<span title="${esc(fileName)}">${esc(fileName)}${names}<br><small>${n} součástek${f.builtin ? ` · ${esc(f.builtin)}` : ""}</small></span>`;
     if (f.kind === "sch" && hasDrawnSchematic(f.text)) {
       const use = document.createElement("button");
       use.textContent = "použít schéma";
@@ -516,10 +529,12 @@ async function runAi() {
 const HELP = `
 <h3>1. Knihovny z Fusionu</h3>
 <p>Aplikace kreslí jen součástkami, které máš ve Fusionu – stejná pouzdra, značky i 3D modely.</p>
+<p><b>Školní knihovny jsou vestavěné:</b> všech 55 knihoven z library.io (PaJa, GM, gme, Rezistory… přes 4 400 součástek) je v aplikaci hned po otevření. Hledej vlevo; v zapojení piš knihovnu přes <code>lib=</code>, např. <code>lib=#PaJa_10</code> nebo <code>lib="! Rezistory"</code>. Vlastní knihovny můžeš přidat:</p>
 <ul>
 <li><b>Máš schéma nakreslené ve Fusionu?</b> Přetáhni sem jeho <code>.f3z</code> a u souboru klikni na <b>použít schéma</b>. Aplikace vezme součástky a spoje, tvoje schéma nechá beze změny a udělá desku, PDF a <code>.f3z</code>.</li>
 <li><b>Nejrychleji:</b> přetáhni sem svůj projekt <code>.f3z</code> (ve Fusionu v Data Panelu pravým na návrh &gt; <b>Download</b> &gt; <code>.f3z</code>). Načtou se všechny knihovny, které v něm jsou, a projekt poslouží i jako šablona pro výstup <code>.f3z</code>.</li>
 <li>Nebo knihovnu: otevři ji ve Fusionu, <b>File &gt; Export</b> &gt; formát <b>EAGLE</b> (<code>.lbr</code>), a přetáhni sem.</li>
+<li><b>Všechny knihovny z library.io najednou:</b> přetáhni tento odkaz na lištu záložek: <a id="lio-bookmarklet" class="bookmarklet" href="#">⬇ library.io → DPS Studio</a>. Pak se na <a href="https://library.io" target="_blank" rel="noopener">library.io</a> přihlas, otevři Dashboard (seznam tvých knihoven) a klikni na záložku. Stáhne se <code>library_io_knihovny.zip</code> se všemi knihovnami jako <code>.lbr</code>; ten přetáhni sem a aplikace si je uloží.</li>
 </ul>
 <p>Knihovny i šablona zůstávají jen v tomto prohlížeči.</p>
 <h3>2. Zapojení</h3>
@@ -558,17 +573,50 @@ function showTab(name) {
 }
 
 function loadExample() {
-  addLibraryFile(EXAMPLE_LIB_NAME, EXAMPLE_LIB);
-  rebuildLibraries();
   $("editor").value = EXAMPLE_TEXT;
   settingsFromText();
   showTab("board");
   generateNow();
 }
 
+/** Libraries built into the app: the school libraries from library.io (tools/build.mjs embeds examples/library_io_knihovny.zip). */
+async function loadBundledLibs() {
+  let pack = typeof window !== "undefined" ? window.DPS_BUNDLED_LIBS : null;
+  try {
+    let bytes;
+    if (pack && pack.zip) {
+      const bin = atob(pack.zip);
+      bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    } else {
+      // development (index.html from a server): the zip next to the sources
+      const r = await fetch("examples/library_io_knihovny.zip");
+      if (!r.ok) return;
+      bytes = new Uint8Array(await r.arrayBuffer());
+      pack = { source: "library.io" };
+    }
+    for (const d of await fusionArchiveXml(bytes)) {
+      if (!/\.(lbr|sch)$/i.test(d.name) || state.files.has(d.name)) continue;
+      try {
+        addLibraryFile(d.name, d.text, false);
+        state.files.get(d.name).builtin = pack.source || "vestavěné";
+      } catch (e) {
+        console.warn(d.name, e);
+      }
+    }
+  } catch (e) {
+    console.warn("vestavěné knihovny", e);
+  }
+}
+
 async function init() {
   initTabs();
   $("help-view").innerHTML = HELP;
+  $("lio-bookmarklet").href = libraryIoBookmarklet();
+  $("lio-bookmarklet").onclick = (e) => {
+    e.preventDefault();
+    alert("Tenhle odkaz přetáhni myší na lištu záložek a klikni na něj až na library.io (na stránce s tvými knihovnami).");
+  };
   $("ai-model").textContent = MODEL;
   $("editor").value = getSetting("text", "") || "";
   const key = getSetting("apikey");
@@ -584,6 +632,7 @@ async function init() {
       console.warn(s.fileName, e);
     }
   }
+  await loadBundledLibs();
   rebuildLibraries();
   state.template = await getTemplate();
   renderTemplate();

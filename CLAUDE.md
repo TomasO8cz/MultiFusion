@@ -107,5 +107,8 @@ Pipeline (`src/generate.js`, a generator that yields progress): greedy placement
 grid router (`src/router.js`, Bottom tracks, straight Top jumpers) → author text + dimensions on layer 20 →
 .sch/.brd. Outputs also `Schéma.pdf` / `Plošný spoj.pdf` / `Osazovák.pdf` (`src/pdf.js`, hand-written PDF)
 and `.f3z` (`src/f3z.js`: the user's own .f3z as template, ExtFile .sch/.brd inside .fsch/.fbrd replaced).
-Never commit a user's .f3z: it contains their name and local paths. Generated files use classic layers
+Never commit a user's .f3z: it contains their name and local paths. Libraries: also a .zip of .lbr
+(`src/libraryio.js` bookmarklet downloads a whole library.io hub); the user's official school libraries
+(55 from library.io, `examples/library_io_knihovny.zip`, committed at the user's request) are embedded in the default
+build (`window.DPS_BUNDLED_LIBS`; `--libs <zip>` / `--no-libs` to change). The example circuit uses them via `lib=`. Generated files use classic layers
 (Bottom = 16); Fusion's own files use extended layers (Bottom = 304) and are normalised on import.
