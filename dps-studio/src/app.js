@@ -432,7 +432,7 @@ A) Projekt .f3z (doporučeno)
 2. Otevři desku. Součástky jsou rozmístěné a propojené ve vrstvě Bottom,
    drátové propojky jsou rovné spoje ve vrstvě Top. Co aplikace nepropojila,
    zůstalo jako vzdušné čáry (airwires) – dotáhni je ručně.
-3. Spusť DRC (pravidla školy 40 mil jsou v desce). 3D model desky aktualizuj
+3. Spusť DRC (pravidla 40 mil jsou v desce). 3D model desky aktualizuj
    tlačítkem Push to 3D PCB.
 
 B) Když .f3z nejde otevřít: File > Upload, vyber .sch i .brd NAJEDNOU
@@ -589,13 +589,21 @@ part LED1 LED_5 RED at=10.16,45.72   # pevná poloha (mm), dostane kótu
 net VCC: X1.1 R1.1 IO1.VCC IO1.RES
 net GND: X1.2 IO1.GND</pre>
 <p>Pin piš jménem (<code>IO1.VCC</code>) nebo číslem plošky (<code>IO1.8</code>). U součástky s více hradly <code>IC1.A.OUT</code>.</p>
+<h3>Příklad krok za krokem</h3>
+<ol>
+<li>Klikni nahoře na <b>Ukázka</b>. Do pole Zapojení se vloží semafor (tři LED, dvě zenerky, tranzistory BC547 a BC640) a rovnou se vygeneruje.</li>
+<li>Záložka <b>Schéma</b> ukáže schéma, <b>Osazovák</b> rozmístění součástek a <b>DPS</b> desku: spoje ve vrstvě Bottom jsou modře, případné propojky červeně.</li>
+<li>Pod tlačítkem Vygenerovat je počet nepropojených spojů. Když nějaké zůstanou, zvyš v Nastavení počet pokusů nebo povol propojky v Top.</li>
+<li>V <b>Nastavení</b> změníš barvy čar, přidáš otvory (např. 4 rohy) a zapneš 3D desku, rozpisku nebo AI návrh.</li>
+<li>Vpravo nahoře si stáhneš <b>Projekt .f3z</b> nebo jednotlivá PDF.</li>
+</ol>
 <h3>3. Co dostaneš</h3>
 <ul>
 <li><b>Projekt .f3z</b> – schéma i deska v jednom, otevřeš ve Fusionu (Data Panel &gt; Upload). Deska je rozmístěná a propojená ve vrstvě Bottom, propojky rovně ve vrstvě Top, kóty a podpis ve vrstvě 20. Co se nepodařilo propojit, zůstane jako vzdušná čára (žlutě v náhledu) – dotáhni ručně.</li>
 <li><b>Schéma.pdf, Plošný spoj.pdf, Osazovák.pdf</b> – tři PDF k odevzdání (plošný spoj 1:1, zrcadlově, černě).</li>
 <li>Pro jistotu i <code>.sch</code> + <code>.brd</code> (Fusion: File &gt; Upload, oba najednou, „Create Electronics Design“) a rozpiska <code>.csv</code>.</li>
 </ul>
-<p>Pravidla školy: spoje a mezery 40 mil, jen vrstva Bottom, propojky rovné ve vrstvě Top a nikdy do díry jiné součástky. Návody k tisku a DRC: <a href="https://rozvrh.dilny.eu/" target="_blank" rel="noopener">rozvrh.dilny.eu</a>.</p>`;
+<p>Výchozí pravidla: spoje a mezery 40 mil, jen vrstva Bottom, propojky (když je povolíš) rovné ve vrstvě Top a nikdy do díry jiné součástky.</p>`;
 
 // ----------------------------------------------------------------------------- init
 function initTabs() {
