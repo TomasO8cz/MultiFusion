@@ -11,6 +11,9 @@ import { BBox, MIL, parseRot } from "./geometry.js";
 import { padWorld } from "./placer.js";
 
 const G = 0.635; // routing grid (25 mil)
+// cost of a diagonal grid step: tracks are drawn like by hand, horizontal and vertical with 45° only
+// where it saves a turn or squeezes past a pad (a true diagonal would be √2)
+const DIAG = 2.2;
 const EPS = 0.06; // safety margin on top of the clearance (grid discretisation)
 
 // ----------------------------------------------------------------------------- shapes
@@ -166,15 +169,18 @@ function buildModel(design, placements, rules, obstacles) {
     }
   }
   // component bodies a jumper must not cross (axial two-lead parts are fine: the wire goes under them)
+  // and every body: a jumper's via (its wire end) is never under a part
   const bodies = [];
+  const allBodies = [];
   for (const p of parts) {
     const ps = [...p.pkg.pads.values()];
     const axial = ps.length === 2 && Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y) >= 7;
-    if (axial) continue;
     const pl = placements[p.name];
-    bodies.push(p.pkg.bbox.transformed(pl.rot, pl.x, pl.y));
+    const b = p.pkg.bbox.transformed(pl.rot, pl.x, pl.y);
+    allBodies.push(b);
+    if (!axial) bodies.push(b);
   }
-  return { W, H, parts, pads, nets, bodies, obstacles: obstacles || [] };
+  return { W, H, parts, pads, nets, bodies, allBodies, obstacles: obstacles || [] };
 }
 
 // ----------------------------------------------------------------------------- router
@@ -207,6 +213,7 @@ class GridRouter {
       }
     }
     for (const b of model.bodies) this.fillBox(this.jStatic, b.x1 - 0.3, b.y1 - 0.3, b.x2 + 0.3, b.y2 + 0.3);
+    for (const b of model.allBodies) this.fillBox(this.holeV, b.x1 - 0.2, b.y1 - 0.2, b.x2 + 0.2, b.y2 + 0.2);
     for (const p of model.pads) {
       // jumper wire (Top) keeps clearance from every pad; vias keep a drill distance from component holes
       this.markMask(this.jStatic, p.shape, this.hw + this.clr + EPS);
@@ -298,6 +305,7 @@ class GridRouter {
       run: 0,
       goalStamp: new Int32Array(N),
       goalOf: new Int32Array(N),
+      closed: new Int32Array(N),
       epoch: 0,
     };
     const routes = new Array(this.m.nets.length).fill(null);
@@ -347,7 +355,7 @@ class GridRouter {
       ctx.hard = true;
       const snap = { T: ctx.cntT.slice(), V: ctx.cntV.slice(), J: ctx.cntJ.slice() };
       let bestTry = null;
-      for (let a = 0; a < 6 && ripped.length; a++) {
+      for (let a = 0; a < this.cleanTries && ripped.length; a++) {
         ctx.cntT.set(snap.T);
         ctx.cntV.set(snap.V);
         ctx.cntJ.set(snap.J);
@@ -370,6 +378,8 @@ class GridRouter {
         ctx.cntJ.set(bestTry.J);
       }
     }
+    if (!this.noClean) this.repairFailed(ctx, routes, order);
+    if (this.allowJumpers && !this.noClean) this.dropJumpers(ctx, routes, order);
     const out = { wires: [], jumpers: [], vias: [], failed: [], unrouted: 0, length: 0 };
     for (const ni of order) {
       const r = routes[ni];
@@ -387,6 +397,132 @@ class GridRouter {
       if (r.unrouted) out.failed.push(this.m.nets[ni].name);
     }
     return out;
+  }
+
+  /**
+   * Rip-up and retry for connections that are still open: for every unrouted net, one neighbour net
+   * at a time is ripped up (nearest first), the open net is routed through the gap (hard
+   * obstacles), the neighbour is routed again around it. Kept only when both are complete, or the
+   * number of open connections goes down.
+   */
+  repairFailed(ctx, routes, order) {
+    const open = (r) => (r ? r.unrouted : 0);
+    const failedNets = () => order.filter((ni) => open(routes[ni]));
+    if (!failedNets().length) return;
+    const hard = ctx.hard;
+    ctx.hard = true;
+    const budget = Date.now() + (this.repairMs ?? 1500);
+    const centre = (ni) => {
+      const ps = this.m.nets[ni].pads.map((pi) => this.m.pads[pi].shape);
+      return [ps.reduce((a, p) => a + p.cx, 0) / ps.length, ps.reduce((a, p) => a + p.cy, 0) / ps.length];
+    };
+    for (let round = 0; round < 3 && failedNets().length && Date.now() < budget; round++) {
+      let progress = false;
+      for (const fi of failedNets()) {
+        const [fx, fy] = centre(fi);
+        const nbs = order.filter((n) => n !== fi && routes[n]).sort((a, b) => {
+          const [ax, ay] = centre(a);
+          const [bx, by] = centre(b);
+          return Math.hypot(ax - fx, ay - fy) - Math.hypot(bx - fx, by - fy);
+        });
+        for (const nb of nbs) {
+          if (Date.now() > budget) break;
+          if (!open(routes[fi])) break;
+          const o1 = routes[fi];
+          const o2 = routes[nb];
+          this.claim(ctx, o1, -1);
+          this.claim(ctx, o2, -1);
+          const r1 = this.routeNet(fi, ctx);
+          this.claim(ctx, r1, +1);
+          const r2 = this.routeNet(nb, ctx);
+          const before = open(o1) + open(o2);
+          const after = open(r1) + open(r2);
+          if (after < before) {
+            this.claim(ctx, r2, +1);
+            routes[fi] = r1;
+            routes[nb] = r2;
+            progress = true;
+          } else {
+            this.claim(ctx, r1, -1);
+            this.claim(ctx, o1, +1);
+            this.claim(ctx, o2, +1);
+          }
+        }
+      }
+      if (!progress) break;
+    }
+    ctx.hard = hard;
+  }
+
+  /**
+   * Jumper clean-up on a finished (conflict-free) routing: every net that uses a Top jumper is ripped
+   * up and routed again around everything else, first without jumpers at all, then with jumpers made
+   * dearer (fewer / shorter). A new route is kept only when it is complete and has fewer jumpers or
+   * shorter jumper wire. Then the same with one blocking neighbour net ripped up too.
+   */
+  dropJumpers(ctx, routes, order) {
+    const jumps = (r) => (r ? r.segs.filter((s) => s.k === "j") : []);
+    const jlen = (r) => jumps(r).reduce((s, x) => s + Math.abs(x.b[0] - x.a[0]) + Math.abs(x.b[1] - x.a[1]), 0);
+    const cost = (r) => (r ? r.unrouted * 1e6 + jumps(r).length * 1000 + jlen(r) * 10 + r.length * 0.01 : 0);
+    const hard = ctx.hard;
+    const pres = ctx.pres;
+    ctx.hard = true;
+    const penalty = this.jumperPenalty;
+    const tryNet = (ni) => {
+      const old = routes[ni];
+      if (!old || old.unrouted || !jumps(old).length) return false;
+      this.claim(ctx, old, -1);
+      let best = old;
+      for (const mode of ["none", "dear"]) {
+        this.allowJumpers = mode !== "none";
+        this.jumperPenalty = mode === "dear" ? penalty * 3 : penalty;
+        const r = this.routeNet(ni, ctx);
+        if (!r.unrouted && cost(r) < cost(best) - 1e-6) best = r;
+        if (best !== old && !jumps(best).length) break;
+      }
+      this.allowJumpers = true;
+      this.jumperPenalty = penalty;
+      routes[ni] = best;
+      this.claim(ctx, best, +1);
+      return best !== old;
+    };
+    for (const ni of order) tryNet(ni);
+    // a neighbour in the way: rip it up as well, route the jumper net without jumpers, re-route the
+    // neighbour; kept only when the total (jumpers, then length) gets better and nothing is lost
+    const budget = Date.now() + (this.dropMs ?? 400);
+    for (const ni of order) {
+      if (!routes[ni] || !jumps(routes[ni]).length) continue;
+      for (const nb of order) {
+        if (Date.now() > budget) break;
+        if (nb === ni || !routes[nb] || !jumps(routes[ni]).length) continue;
+        const before = cost(routes[ni]) + cost(routes[nb]);
+        const o1 = routes[ni];
+        const o2 = routes[nb];
+        this.claim(ctx, o1, -1);
+        this.claim(ctx, o2, -1);
+        this.allowJumpers = false;
+        const r1 = this.routeNet(ni, ctx);
+        this.allowJumpers = true;
+        let ok = !r1.unrouted;
+        let r2 = null;
+        if (ok) {
+          this.claim(ctx, r1, +1);
+          r2 = this.routeNet(nb, ctx);
+          ok = !r2.unrouted && cost(r1) + cost(r2) < before - 1e-6;
+          if (!ok) this.claim(ctx, r1, -1);
+        }
+        if (ok) {
+          this.claim(ctx, r2, +1);
+          routes[ni] = r1;
+          routes[nb] = r2;
+        } else {
+          this.claim(ctx, o1, +1);
+          this.claim(ctx, o2, +1);
+        }
+      }
+    }
+    ctx.hard = hard;
+    ctx.pres = pres;
   }
 
   /** Add (+1) or remove (-1) a route's clearance claims. */
@@ -605,7 +741,7 @@ class GridRouter {
       const j = (c - i) / nx;
       const dx = i < gx1 ? gx1 - i : i > gx2 ? i - gx2 : 0;
       const dy = j < gy1 ? gy1 - j : j > gy2 ? j - gy2 : 0;
-      return (Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy)) * G;
+      return (Math.max(dx, dy) + (DIAG - 1) * Math.min(dx, dy)) * G;
     };
     const cellCost = (c) => 1 + hist[c] + pres * cntT[c] * 3;
     const viaOk = (c) => this.edgeV[c] === 0 && this.holeV[c] === 0 && (this.baseV[c] === -1 || this.baseV[c] === ni) && !(ctx.hard && cntV[c] > 0);
@@ -619,16 +755,19 @@ class GridRouter {
       how[c] = -1;
       heap.push(h(c), c);
     }
-    const turn = 0.5 * G;
-    const jmax = Math.min(48, Math.max(nx, ny));
-    const closed = new Uint8Array(this.N);
+    const turn = this.turnCost * G;
+    const jmax = Math.min(32, Math.max(nx, ny)); // wire jumpers at most ~20 mm
+    const closed = ctx.closed;
     let expanded = 0;
     while (heap.size) {
       const c = heap.pop();
-      if (closed[c]) continue;
-      closed[c] = 1;
+      if (closed[c] === run) continue;
+      closed[c] = run;
       if (goalStamp[c] === epoch) return this.backtrack(c, prev, how);
-      if (++expanded > 150000) return null;
+      if (++expanded > this.maxExpand) {
+        if (this.debug) console.log("  EXPANSION LIMIT");
+        return null;
+      }
       const i = c % nx;
       const j = (c - i) / nx;
       const d0 = dist[c];
@@ -669,7 +808,7 @@ class GridRouter {
           jc += cntJ[n];
           if (k % 2 || k < 8) continue;
           if (!viaOk(n)) continue;
-          const nd = d0 + k * G + this.jumperPenalty + vc + pres * (jc * 2 + cntV[n] * 4) * G;
+          const nd = d0 + k * G * 2.5 + this.jumperPenalty + vc + pres * (jc * 2 + cntV[n] * 4) * G;
           if (stamp[n] !== run || nd < dist[n] - 1e-9) {
             stamp[n] = run;
             dist[n] = nd;
@@ -701,7 +840,7 @@ class GridRouter {
 
 const MOVES = [
   [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
-  [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2],
+  [1, 1, DIAG], [1, -1, DIAG], [-1, 1, DIAG], [-1, -1, DIAG],
 ];
 
 
@@ -782,6 +921,11 @@ export function routeDesign(design, placements, rules, opts = {}) {
   const router = new GridRouter(model, rules, o);
   router.debug = !!o.debug;
   router.noClean = !!o.noClean;
+  router.maxExpand = o.maxExpand ?? 150000;
+  router.turnCost = o.turnCost ?? 1.0;
+  router.cleanTries = o.cleanTries ?? 6;
+  router.dropMs = o.dropMs ?? 400;
+  router.repairMs = o.repairMs ?? 1500;
   if (o.presStart) router.presStart = o.presStart;
   const netOrder = model.nets.map((_, i) => i).filter((i) => model.nets[i].pads.length >= 2);
   const span = (i) => {

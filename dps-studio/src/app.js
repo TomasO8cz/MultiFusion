@@ -3,7 +3,10 @@
 import { loadLibraryFile, buildCatalog, searchCatalog } from "./library.js";
 import { parseDesign, nextPartName, SCHOOL_RULES } from "./design.js";
 import { generateSteps } from "./generate.js";
-import { routedBoardSvg, schematicFileSvg } from "./preview.js";
+import { routedBoardSvg, schematicFileSvg, boardSvg } from "./preview.js";
+import { DEFAULT_SETTINGS, normalizeSettings } from "./settings.js";
+import { mount3d } from "./board3d.js";
+import { auditTransistors, auditSummary } from "./audit.js";
 import { makeZip } from "./zip.js";
 import { buildPrompt, askClaude, extractDescription, MODEL } from "./ai.js";
 import { listStoredLibs, putStoredLib, deleteStoredLib, getSetting, setSetting, putTemplate, getTemplate } from "./store.js";
@@ -26,6 +29,8 @@ const state = {
   schematics: new Map(), // file name -> .sch text of schematics the user drew (kept as drawn)
   templates: new Map(), // file name -> .f3z bytes of dropped projects (this session)
   busy: false,
+  settings: normalizeSettings(null),
+  view3d: null,
 };
 
 // ----------------------------------------------------------------------------- libraries
@@ -129,11 +134,16 @@ function useSchematic(fileName) {
 function renderLibs() {
   const ul = $("lib-list");
   ul.innerHTML = "";
-  if (!state.files.size) {
-    ul.innerHTML = `<li><small>Zatím žádná knihovna. Zkus <b>Ukázka</b> nahoře.</small></li>`;
+  // the school libraries are built in: locked, hidden, not removable – only a summary is shown
+  const locked = [...state.files.values()].filter((f) => f.builtin);
+  const nLocked = locked.reduce((a, f) => a + f.libraries.reduce((s2, l) => s2 + l.devicesets.size, 0), 0);
+  $("lib-locked").innerHTML = ""; // the built-in libraries stay locked, no notice shown
+  const own = [...state.files].filter(([, f]) => !f.builtin);
+  if (!own.length) {
+    ul.innerHTML = locked.length ? "" : `<li><small>Zatím žádná knihovna. Zkus <b>Ukázka</b> nahoře.</small></li>`;
     return;
   }
-  for (const [fileName, f] of state.files) {
+  for (const [fileName, f] of own) {
     const n = f.libraries.reduce((s, l) => s + l.devicesets.size, 0);
     const li = document.createElement("li");
     const names = f.kind === "lbr" ? "" : ` <small>(${f.libraries.length} knihoven)</small>`;
@@ -258,6 +268,8 @@ function setDirective(text, kw, newLine) {
   return lines.join("\n");
 }
 
+const DEFAULT_AUTHOR = "Tomáš Řezanina";
+
 function settingsFromText() {
   const d = parseDesign($("editor").value);
   $("set-w").value = d.board.w;
@@ -266,7 +278,7 @@ function settingsFromText() {
   $("set-clear").value = round(d.rules.clearanceMil);
   $("set-gap").value = round(d.rules.gapMm);
   $("set-single").checked = d.rules.singleSided;
-  $("set-author").value = d.author || "";
+  $("set-author").value = d.author || DEFAULT_AUTHOR;
 }
 
 function settingsToText() {
@@ -280,7 +292,7 @@ function settingsToText() {
   if (Number.isFinite(gap) && gap !== SCHOOL_RULES.gapMm) r.push(`gap=${gap}mm`);
   if (!$("set-single").checked) r.push("sides=2");
   t = setDirective(t, "rules", `rules ${r.join(" ")}`);
-  const author = $("set-author").value.trim().replace(/\s+/g, "_");
+  const author = $("set-author").value.trim();
   if (author) t = setDirective(t, "author", `author ${author}`);
   else t = t.split("\n").filter((l) => !/^\s*author\b/i.test(l)).join("\n");
   $("editor").value = t;
@@ -307,6 +319,7 @@ function showMessages(list) {
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 async function generateNow() {
+  if ($("editor").value.trim() && !parseDesign($("editor").value).author && $("set-author").value.trim()) settingsToText(); // default podpis
   saveText();
   if (state.busy) return;
   if (!state.libraries.length) {
@@ -319,9 +332,10 @@ async function generateNow() {
   let res;
   try {
     // a schematic named in the description but not used this session: take it from the libraries
-    const want = parseDesign($("editor").value).schematic;
+    const text = $("editor").value;
+    const want = parseDesign(text).schematic;
     if (want && !state.schematics.has(want) && state.files.has(want)) state.schematics.set(want, state.files.get(want).text);
-    const it = generateSteps($("editor").value, state.libraries, { schematics: state.schematics });
+    const it = generateSteps(text, state.libraries, { schematics: state.schematics, attempts: state.settings.attempts, bottomOnly: !state.settings.allowJumpers, holes: state.settings.holes });
     for (;;) {
       const step = it.next();
       if (step.done) {
@@ -351,17 +365,42 @@ async function generateNow() {
     const routed = rt && !rt.unrouted ? "všechny spoje propojené" : rt ? `${rt.unrouted} spojů zbývá dotáhnout` : "";
     msgs.unshift({ cls: "ok", msg: `Hotovo za ${((Date.now() - t0) / 1000).toFixed(1)} s: ${r.parts.length} součástek, ${r.nets.length} sítí, ${routed}. Stáhni soubory vpravo.` });
   }
+  if (res.ok && res.routing?.unrouted && !state.settings.allowJumpers) {
+    msgs.push({ cls: "warn", msg: `Jen v Bottom zůstalo ${res.routing.unrouted} spojů nepropojených. Zkus víc pokusů nebo v Nastavení povol drátové propojky v Top.` });
+  }
   showMessages(msgs);
   for (const id of ["dl-zip", "dl-sch", "dl-brd", "dl-bom", "dl-f3z", "dl-pdf-sch", "dl-pdf-cu", "dl-pdf-as"]) $(id).disabled = !res.ok;
   if (!res.ok) return;
   settingsFromText();
   $("board-view").className = "view";
-  $("board-view").innerHTML = routedBoardSvg(res.brd, res.missing);
+  renderViews();
   $("sch-view").className = "view";
   $("sch-view").innerHTML = schematicFileSvg(res.sch);
+  $("asm-view").className = "view";
+  $("asm-view").innerHTML = boardSvg(res, { airwires: false });
   renderBom(res.bom);
   const rt = res.routing;
   $("stats").textContent = `${res.design.board.w} × ${res.design.board.h} mm` + (rt ? ` · spoje ${Math.round(rt.length)} mm · propojky ${rt.jumpers.length}` : "");
+}
+
+/** Board view + 3D view with the colours from the settings (re-drawn when they change). */
+function renderViews() {
+  const res = state.result;
+  if (!res) return;
+  const c = state.settings.colors;
+  $("board-view").className = "view";
+  $("board-view").innerHTML = routedBoardSvg(res.brd, res.missing, { colors: c, showUnrouted: state.settings.showUnrouted });
+  if (state.view3d) {
+    state.view3d.destroy();
+    state.view3d = null;
+  }
+  if (state.settings.features.board3d) {
+    try {
+      state.view3d = mount3d($("b3d-canvas"), res, c);
+    } catch (e) {
+      console.warn("3D", e);
+    }
+  }
 }
 
 function renderBom(rows) {
@@ -393,7 +432,7 @@ A) Projekt .f3z (doporučeno)
 2. Otevři desku. Součástky jsou rozmístěné a propojené ve vrstvě Bottom,
    drátové propojky jsou rovné spoje ve vrstvě Top. Co aplikace nepropojila,
    zůstalo jako vzdušné čáry (airwires) – dotáhni je ručně.
-3. Spusť DRC (pravidla školy 40 mil jsou v desce). 3D model desky aktualizuj
+3. Spusť DRC (pravidla 40 mil jsou v desce). 3D model desky aktualizuj
    tlačítkem Push to 3D PCB.
 
 B) Když .f3z nejde otevřít: File > Upload, vyber .sch i .brd NAJEDNOU
@@ -540,7 +579,7 @@ const HELP = `
 <h3>2. Zapojení</h3>
 <p>Napiš ho ručně, poskládej z hledání vlevo, nebo ho nech napsat Clauda ze zadání (karta <b>AI návrh</b>).</p>
 <pre>title Blikač s NE555
-author Novak_ME3A                # podpis na desku (jméno_třída)
+author Jan Novák                  # podpis na desku (jméno)
 board 70x50                      # rozměr desky v mm
 rules width=40mil clearance=40mil
 part X1  ARK500/2  9V edge       # edge = na okraj desky
@@ -550,13 +589,21 @@ part LED1 LED_5 RED at=10.16,45.72   # pevná poloha (mm), dostane kótu
 net VCC: X1.1 R1.1 IO1.VCC IO1.RES
 net GND: X1.2 IO1.GND</pre>
 <p>Pin piš jménem (<code>IO1.VCC</code>) nebo číslem plošky (<code>IO1.8</code>). U součástky s více hradly <code>IC1.A.OUT</code>.</p>
+<h3>Příklad krok za krokem</h3>
+<ol>
+<li>Klikni nahoře na <b>Ukázka</b>. Do pole Zapojení se vloží semafor (tři LED, dvě zenerky, tranzistory BC547 a BC640) a rovnou se vygeneruje.</li>
+<li>Záložka <b>Schéma</b> ukáže schéma, <b>Osazovák</b> rozmístění součástek a <b>DPS</b> desku: spoje ve vrstvě Bottom jsou modře, případné propojky červeně.</li>
+<li>Pod tlačítkem Vygenerovat je počet nepropojených spojů. Když nějaké zůstanou, zvyš v Nastavení počet pokusů nebo povol propojky v Top.</li>
+<li>V <b>Nastavení</b> změníš barvy čar, přidáš otvory (např. 4 rohy) a zapneš 3D desku, rozpisku nebo AI návrh.</li>
+<li>Vpravo nahoře si stáhneš <b>Projekt .f3z</b> nebo jednotlivá PDF.</li>
+</ol>
 <h3>3. Co dostaneš</h3>
 <ul>
 <li><b>Projekt .f3z</b> – schéma i deska v jednom, otevřeš ve Fusionu (Data Panel &gt; Upload). Deska je rozmístěná a propojená ve vrstvě Bottom, propojky rovně ve vrstvě Top, kóty a podpis ve vrstvě 20. Co se nepodařilo propojit, zůstane jako vzdušná čára (žlutě v náhledu) – dotáhni ručně.</li>
 <li><b>Schéma.pdf, Plošný spoj.pdf, Osazovák.pdf</b> – tři PDF k odevzdání (plošný spoj 1:1, zrcadlově, černě).</li>
 <li>Pro jistotu i <code>.sch</code> + <code>.brd</code> (Fusion: File &gt; Upload, oba najednou, „Create Electronics Design“) a rozpiska <code>.csv</code>.</li>
 </ul>
-<p>Pravidla školy: spoje a mezery 40 mil, jen vrstva Bottom, propojky rovné ve vrstvě Top a nikdy do díry jiné součástky. Návody k tisku a DRC: <a href="https://rozvrh.dilny.eu/" target="_blank" rel="noopener">rozvrh.dilny.eu</a>.</p>`;
+<p>Výchozí pravidla: spoje a mezery 40 mil, jen vrstva Bottom, propojky (když je povolíš) rovné ve vrstvě Top a nikdy do díry jiné součástky.</p>`;
 
 // ----------------------------------------------------------------------------- init
 function initTabs() {
@@ -566,6 +613,116 @@ function initTabs() {
       for (const body of document.querySelectorAll(".tab-body")) body.hidden = body.dataset.body !== b.dataset.tab;
     };
   }
+}
+
+// ----------------------------------------------------------------------------- settings
+function saveSettings() {
+  setSetting("settings", JSON.stringify(state.settings));
+}
+
+function applyFeatures() {
+  const f = state.settings.features;
+  for (const b of document.querySelectorAll(".tabs button[data-feature]")) b.hidden = !f[b.dataset.feature];
+  const act = document.querySelector(".tabs button.active");
+  if (act && act.hidden) showTab("sch");
+}
+
+function renderHoles() {
+  const tb = $("holes-body");
+  tb.innerHTML = "";
+  state.settings.holes.forEach((h, i) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${h.x}</td><td>${h.y}</td><td>${h.d}</td><td></td>`;
+    const del = document.createElement("button");
+    del.type = "button";
+    del.textContent = "✕";
+    del.onclick = () => {
+      state.settings.holes.splice(i, 1);
+      saveSettings();
+      renderHoles();
+    };
+    tr.lastChild.appendChild(del);
+    tb.appendChild(tr);
+  });
+}
+
+function initSettingsUi() {
+  try {
+    state.settings = normalizeSettings(JSON.parse(getSetting("settings", "null")));
+  } catch {
+    state.settings = normalizeSettings(null);
+  }
+  const S = state.settings;
+  const colorIds = { bottom: "col-bottom", top: "col-top", pads: "col-pads", silk: "col-silk", dims: "col-dims", board: "col-board" };
+  const sync = () => {
+    for (const [k, id] of Object.entries(colorIds)) $(id).value = S.colors[k];
+    $("set-unrouted").checked = S.showUnrouted;
+    $("set-jumpers").checked = S.allowJumpers;
+    $("set-attempts").value = S.attempts;
+    for (const k of Object.keys(S.features)) $("feat-" + k).checked = S.features[k];
+    renderHoles();
+    applyFeatures();
+  };
+  sync();
+  for (const [k, id] of Object.entries(colorIds)) {
+    $(id).oninput = () => {
+      S.colors[k] = $(id).value;
+      saveSettings();
+      renderViews();
+    };
+  }
+  $("col-reset").onclick = () => {
+    S.colors = { ...DEFAULT_SETTINGS.colors };
+    saveSettings();
+    sync();
+    renderViews();
+  };
+  $("set-unrouted").onchange = () => {
+    S.showUnrouted = $("set-unrouted").checked;
+    saveSettings();
+    renderViews();
+  };
+  $("set-jumpers").onchange = () => {
+    S.allowJumpers = $("set-jumpers").checked;
+    saveSettings();
+  };
+  $("set-attempts").onchange = () => {
+    S.attempts = normalizeSettings({ attempts: $("set-attempts").value }).attempts;
+    $("set-attempts").value = S.attempts;
+    saveSettings();
+  };
+  for (const k of Object.keys(S.features)) {
+    $("feat-" + k).onchange = () => {
+      S.features[k] = $("feat-" + k).checked;
+      saveSettings();
+      applyFeatures();
+      renderViews();
+    };
+  }
+  $("hole-add").onclick = () => {
+    const h = { x: parseFloat($("hole-x").value), y: parseFloat($("hole-y").value), d: parseFloat($("hole-d").value) };
+    if (![h.x, h.y, h.d].every(Number.isFinite) || h.d <= 0) return;
+    S.holes.push(h);
+    saveSettings();
+    renderHoles();
+  };
+  $("hole-corners").onclick = () => {
+    const d = parseDesign($("editor").value);
+    const m = 4;
+    for (const [x, y] of [[m, m], [d.board.w - m, m], [d.board.w - m, d.board.h - m], [m, d.board.h - m]]) S.holes.push({ x, y, d: 3.2 });
+    saveSettings();
+    renderHoles();
+  };
+  $("btn-settings").onclick = () => $("dlg-settings").showModal();
+  $("btn-audit").onclick = () => {
+    const rows = auditTransistors(state.libraries);
+    const sum = auditSummary(rows);
+    const out = $("audit-out");
+    out.hidden = false;
+    out.textContent =
+      `Zkontrolováno ${sum.total} tranzistorových zařízení, k ověření: ${sum.bad}.\n` +
+      sum.badRows.slice(0, 60).map((r) => `[${r.lib}] ${r.deviceset}${r.device ? "/" + r.device : ""} (${r.package}): ${r.problems.filter((p) => !p.startsWith("chybí 3D")).join("; ")}`).join("\n");
+  };
 }
 
 function showTab(name) {
@@ -675,7 +832,11 @@ async function init() {
   for (const id of ["set-w", "set-h", "set-width", "set-clear", "set-gap", "set-single", "set-author"]) $(id).addEventListener("change", settingsToText);
   $("btn-generate").onclick = generateNow;
   $("btn-example").onclick = loadExample;
-  $("btn-help").onclick = () => showTab("help");
+  $("btn-help").onclick = () => {
+    document.querySelector('.tabs button[data-tab="help"]').hidden = false;
+    showTab("help");
+  };
+  initSettingsUi();
   $("dl-zip").onclick = downloadAll;
   $("dl-f3z").onclick = downloadF3z;
   $("dl-pdf-sch").onclick = () => downloadPdf("schema");
@@ -686,8 +847,7 @@ async function init() {
   $("dl-bom").onclick = () => state.result && download(`${state.result.name}_rozpiska.csv`, state.result.bomCsv, "text/csv;charset=utf-8");
   $("btn-copy-prompt").onclick = copyPrompt;
   $("btn-ai").onclick = runAi;
-  if (!state.files.size) showTab("help");
-  else if ($("editor").value.trim()) generateNow();
+  if ($("editor").value.trim() && state.files.size) generateNow();
 }
 
 init();

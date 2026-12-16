@@ -65,6 +65,7 @@ export function parseDesign(text) {
     author: "", // "Příjmení_TŘÍDA" – written on the board (copper side) and the schematic
     schematic: "", // file of the user's own schematic: used as the .sch output instead of a generated one
     board: { w: 70, h: 50, explicit: false },
+    holes: [], // {x, y, d} mounting / extra holes (mm); tracks and parts keep away from them
     rules: { ...SCHOOL_RULES },
     parts: [],
     nets: [],
@@ -90,6 +91,12 @@ export function parseDesign(text) {
         const m = /^([0-9.,]+)\s*[x×*]\s*([0-9.,]+)\s*(mm)?$/i.exec(rest);
         if (!m) throw new Error('rozměr desky zapiš jako "board 70x50"');
         d.board = { w: parseFloat(m[1].replace(",", ".")), h: parseFloat(m[2].replace(",", ".")), explicit: true };
+      } else if (kw === "hole" || kw === "dira" || kw === "díra") {
+        // hole 5,5 3.2   (x,y in mm from the lower left corner, diameter in mm)
+        const m = rest.match(/^(-?[\d.,]+)\s*[,; ]\s*(-?[\d.,]+)\s+([\d.,]+)\s*(?:mm)?$/i);
+        if (!m) throw new Error('otvor zapiš jako "hole 5,5 3.2" (x,y v mm a průměr v mm)');
+        const f = (v) => parseFloat(v.replace(",", "."));
+        d.holes.push({ x: f(m[1]), y: f(m[2]), d: f(m[3]) });
       } else if (kw === "rules" || kw === "pravidla") {
         for (const t of tokenize(rest)) {
           if (/^(school|skola|škola)$/i.test(t)) {
@@ -123,7 +130,7 @@ export function parseDesign(text) {
         }
         for (const t of tokenize(m[2])) net.refs.push({ ref: t, line });
       } else {
-        throw new Error(`neznámý příkaz "${kw}" (povolené: title, author, board, rules, part, net, schema)`);
+        throw new Error(`neznámý příkaz "${kw}" (povolené: title, author, board, hole, rules, part, net, schema)`);
       }
     } catch (e) {
       d.errors.push({ line, msg: e.message });
