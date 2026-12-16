@@ -34,7 +34,7 @@ function partPadsWithNets(part, nets) {
 /**
  * @returns {{ placements: Object<string,{x,y,rot}>, warnings: string[] }}
  */
-export function autoPlace(resolved, board, rules, { improve = 3 } = {}) {
+export function autoPlace(resolved, board, rules, { improve = 3, keepouts = [] } = {}) {
   const parts = resolved.parts.filter((p) => p.pkg);
   const W = board.w;
   const H = board.h;
@@ -44,6 +44,7 @@ export function autoPlace(resolved, board, rules, { improve = 3 } = {}) {
   const boxes = new Map(); // part name -> placed box
   const netPads = new Map(); // net -> Map(part name -> [[x,y]...])
   const warnings = [];
+  keepouts.forEach((k, i) => boxes.set(`\u0000keepout${i}`, k)); // mounting holes etc.
   const padsByPart = new Map(parts.map((p) => [p, partPadsWithNets(p, resolved.nets)]));
   const cx0 = W / 2;
   const cy0 = H / 2;
@@ -246,7 +247,7 @@ export function airwires(resolved, placements) {
  * allowed during the search with a growing penalty, then removed by a legalisation pass.
  * Parts given with at= stay where they are; edge parts only slide along their edge.
  */
-export function annealPlacement(resolved, board, rules, start, { seed = 1, iterations = 30000, crossWeight = 25, gap = rules.gapMm ?? 1.5 } = {}) {
+export function annealPlacement(resolved, board, rules, start, { seed = 1, iterations = 30000, crossWeight = 25, channelWeight = 0, keepouts = [], gap = rules.gapMm ?? 1.5 } = {}) {
   const parts = resolved.parts.filter((p) => p.pkg && start[p.name]);
   const W = board.w;
   const H = board.h;
@@ -280,6 +281,7 @@ export function annealPlacement(resolved, board, rules, start, { seed = 1, itera
     for (let i = 0; i < parts.length; i++) {
       const a = boxes.get(parts[i]);
       o += outside(a) * 20;
+      for (const k of keepouts) o += ovl(a, k) * 4;
       for (let j = i + 1; j < parts.length; j++) o += ovl(a, boxes.get(parts[j]));
     }
     return o;
@@ -321,6 +323,39 @@ export function annealPlacement(resolved, board, rules, start, { seed = 1, itera
     const d = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
     return d(p3, p4, p1) * d(p3, p4, p2) < -1e-9 && d(p1, p2, p3) * d(p1, p2, p4) < -1e-9;
   };
+  // routing channels: pads of different parts (and nets) closer than `channel` leave no room for a
+  // track between them on a single-sided board, so a part gets walled in
+  const padList = [];
+  for (const p of parts) {
+    const netOf = new Map(pinsOf.get(p).map((x) => [x.pad, x.net]));
+    for (const [name, pad] of p.pkg.pads) padList.push({ p, name, net: netOf.get(name) ?? null, r: Math.max(pad.w || 0, pad.h || 0, pad.drill || 0) / 2 });
+  }
+  const clr = (rules.clearanceMil ?? 40) * 0.0254;
+  const tw = (rules.widthMil ?? 40) * 0.0254;
+  const padXY = new Map();
+  const updPads = (p) => {
+    for (const q of padList) if (q.p === p) padXY.set(q, padWorld(p, q.name, place[p.name]));
+  };
+  const channelCost = () => {
+    if (!channelWeight) return 0;
+    let c = 0;
+    for (let i = 0; i < padList.length; i++) {
+      const a = padList[i];
+      const [ax, ay] = padXY.get(a);
+      for (let j = i + 1; j < padList.length; j++) {
+        const b = padList[j];
+        if (a.p === b.p || (a.net && a.net === b.net)) continue;
+        const need = a.r + b.r + 2 * clr + tw;
+        const [bx, by] = padXY.get(b);
+        const dx = Math.abs(ax - bx);
+        if (dx >= need) continue;
+        const d = Math.hypot(dx, ay - by);
+        if (d < need) c += need - d;
+      }
+    }
+    return c * channelWeight;
+  };
+  for (const p of parts) updPads(p);
   const cache = new Map(netNames.map((n) => [n, netEdges(n)]));
   const wiring = () => {
     let len = 0;
@@ -333,7 +368,7 @@ export function annealPlacement(resolved, board, rules, start, { seed = 1, itera
     for (let i = 0; i < all.length; i++) {
       for (let j = i + 1; j < all.length; j++) if (all[i][0] !== all[j][0] && cross(all[i][1], all[j][1])) x++;
     }
-    return len + crossWeight * x;
+    return len + crossWeight * x + channelCost();
   };
   let ow = 2;
   let wcost = wiring();
@@ -371,7 +406,10 @@ export function annealPlacement(resolved, board, rules, start, { seed = 1, itera
       olds = [old, oq];
     } else continue;
     const savedBoxes = moved.map((m) => boxes.get(m));
-    for (const m of moved) boxes.set(m, boxOf(m));
+    for (const m of moved) {
+      boxes.set(m, boxOf(m));
+      updPads(m);
+    }
     const touched = new Set(moved.flatMap((m) => netsOfPart.get(m)));
     const saved = new Map([...touched].map((n) => [n, cache.get(n)]));
     for (const n of touched) cache.set(n, netEdges(n));
@@ -390,16 +428,22 @@ export function annealPlacement(resolved, board, rules, start, { seed = 1, itera
       moved.forEach((m, k) => {
         place[m.name] = olds[k];
         boxes.set(m, savedBoxes[k]);
+        updPads(m);
       });
       for (const [n, e] of saved) cache.set(n, e);
     }
   }
-  return best || legalize(parts, place, area, gap) || start;
+  if (best) return best;
+  for (const g of [gap, Math.min(gap, 1.0), 0.5]) {
+    const l = legalize(parts, place, area, g, keepouts);
+    if (l) return l;
+  }
+  return start;
 }
 
 /** Push overlapping parts to the nearest free spot (spiral search on the placement grid). */
-function legalize(parts, place, area, gap) {
-  const fixed = [];
+function legalize(parts, place, area, gap, keepouts = []) {
+  const fixed = keepouts.slice();
   const out = {};
   const order = parts.slice().sort((a, b) => (a.at || a.edge ? -1 : 0) - (b.at || b.edge ? -1 : 0));
   for (const p of order) {

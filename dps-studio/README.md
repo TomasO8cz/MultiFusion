@@ -28,8 +28,11 @@ Běží celá v prohlížeči: nic se nikam neposílá (kromě volitelného AI n
 2. **Zapojení** – napiš ho, poskládej z hledání součástek, nebo ho nech napsat Clauda ze zadání (PDF):
    * bez API klíče: tlačítko *Zkopírovat prompt* (obsahuje katalog tvých součástek) → vlož do Claude.ai s PDF,
    * s vlastním API klíčem: přímo z aplikace (model `claude-opus-5-5`).
-3. **Vygenerovat** – rozmístění (několik variant, vybere se ta, která se nejlépe propojí), propojení
-   ve vrstvě Bottom (drátové propojky rovně v Top), kóty a podpis; náhled desky, schématu a rozpisky.
+3. **Vygenerovat** – rozmístění (několik variant; ta nejlepší se pak ladí tak, že se každá změna
+   rovnou propojí a nechá se jen to, co propojení zlepší: nejdřív vše propojit, pak co nejméně a co
+   nejkratších propojek), propojení ve vrstvě Bottom vodorovně/svisle jako ručně (drátové propojky
+   rovně v Top, nejvýš ~20 mm, nikdy pod součástkou), kóty, podpis a popisky součástek rozmístěné tak,
+   aby se v Osazováku nepřekrývaly; náhled desky, schématu a rozpisky.
 4. **Stáhnout** – `Projekt .f3z`, `Schéma.pdf`, `Plošný spoj.pdf`, `Osazovák.pdf` nebo vše v `.zip`.
 5. **Fusion** – `.f3z` otevři přes Data Panel > Upload. Záložně: `File > Upload`, vyber `.sch` i `.brd`
    najednou, nech zaškrtnuté *Create Electronics Design*. 3D desku obnov tlačítkem *Push to 3D PCB*.

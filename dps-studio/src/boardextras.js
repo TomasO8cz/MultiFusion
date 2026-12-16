@@ -23,13 +23,20 @@ function occupied(design, placements) {
  * Find a free spot for the author text. Returns {text, x, y, w, h, box, obstacle} or null when the
  * design has no author. The obstacle keeps tracks away from the text (copper-to-dimension rule).
  */
-export function placeAuthor(design, placements, clearance = 1.0) {
+export function placeAuthor(design, placements, clearance = 1.0, routing = null, keepouts = []) {
   const text = (design.author || "").trim();
   if (!text) return null;
   const { w: W, h: H } = design.board;
   const tw = textWidth(text, AUTHOR_SIZE);
   const th = AUTHOR_SIZE * 1.15;
   const boxes = occupied(design, placements).map((b) => b.inflate(clearance));
+  for (const k of keepouts || []) boxes.push(k);
+  // after routing: keep off the tracks, vias and jumpers as well
+  if (routing) {
+    const r = (routing.width || 1) / 2 + 0.6;
+    for (const w of [...routing.wires, ...routing.jumpers]) boxes.push(new BBox().add(w.a[0], w.a[1]).add(w.b[0], w.b[1]).inflate(r));
+    for (const v of routing.vias) boxes.push(new BBox().add(v.x, v.y).inflate((routing.viaDiameter || 2) / 2 + 0.6));
+  }
   const margin = 1.0;
   let best = null;
   for (let y = margin; y + th <= H - margin + 1e-9; y += 0.25) {

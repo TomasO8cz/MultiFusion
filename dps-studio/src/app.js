@@ -4,7 +4,7 @@ import { loadLibraryFile, buildCatalog, searchCatalog } from "./library.js";
 import { parseDesign, nextPartName, SCHOOL_RULES } from "./design.js";
 import { generateSteps } from "./generate.js";
 import { routedBoardSvg, schematicFileSvg, boardSvg } from "./preview.js";
-import { DEFAULT_SETTINGS, normalizeSettings, withSettings } from "./settings.js";
+import { DEFAULT_SETTINGS, normalizeSettings } from "./settings.js";
 import { mount3d } from "./board3d.js";
 import { auditTransistors, auditSummary } from "./audit.js";
 import { makeZip } from "./zip.js";
@@ -329,10 +329,10 @@ async function generateNow() {
   let res;
   try {
     // a schematic named in the description but not used this session: take it from the libraries
-    const text = withSettings($("editor").value, state.settings);
+    const text = $("editor").value;
     const want = parseDesign(text).schematic;
     if (want && !state.schematics.has(want) && state.files.has(want)) state.schematics.set(want, state.files.get(want).text);
-    const it = generateSteps(text, state.libraries, { schematics: state.schematics, attempts: state.settings.attempts, bottomOnly: true });
+    const it = generateSteps(text, state.libraries, { schematics: state.schematics, attempts: state.settings.attempts, bottomOnly: true, holes: state.settings.holes });
     for (;;) {
       const step = it.next();
       if (step.done) {

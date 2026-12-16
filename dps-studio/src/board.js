@@ -89,13 +89,13 @@ export function writeBoard(design, placements, extras = {}) {
   const { w, h } = design.board;
   const outline = [[0, 0, w, 0], [w, 0, w, h], [w, h, 0, h], [0, h, 0, 0]].map(([x1, y1, x2, y2]) =>
     el("wire", { x1: fmt(x1), y1: fmt(y1), x2: fmt(x2), y2: fmt(y2), width: 0, layer: 20 }));
-  for (const h of design.holes || []) outline.push(el("hole", { x: fmt(h.x), y: fmt(h.y), drill: fmt(h.d) }));
   for (const d of extras.dims || []) {
     outline.push(el("dimension", {
       x1: fmt(d.x1), y1: fmt(d.y1), x2: fmt(d.x2), y2: fmt(d.y2), x3: fmt(d.x3), y3: fmt(d.y3),
       textsize: d.textsize || 1.778, layer: d.layer || 20, dtype: d.dtype || undefined,
     }));
   }
+  for (const hl of extras.holes || []) outline.push(el("hole", { x: fmt(hl.x), y: fmt(hl.y), drill: fmt(hl.d) }));
   for (const t of texts) {
     outline.push(el("text", { x: fmt(t.x), y: fmt(t.y), size: t.size || 1.778, layer: t.layer || 21, ratio: t.ratio || undefined, rot: t.rot || undefined, align: t.align || undefined }, [{ text: t.text }]));
   }
@@ -113,6 +113,19 @@ export function writeBoard(design, placements, extras = {}) {
       rot: pl.rot && pl.rot !== "R0" ? pl.rot : undefined,
     });
     if (!("value" in e.attrs)) e.attrs.value = "";
+    // labels placed by labels.js: smashed NAME / VALUE (absolute positions, like after SMASH)
+    const lab = extras.labels?.get(p.name);
+    if (lab && (lab.NAME || lab.VALUE)) {
+      const bottom = String(pl.rot || "").startsWith("M");
+      e.attrs.smashed = "yes";
+      for (const k of ["NAME", "VALUE"]) {
+        const t = lab[k];
+        if (!t) continue;
+        const layer = bottom ? t.layer + 1 : t.layer;
+        const rot = bottom ? `M${t.rot}` : t.rot;
+        e.children.push(el("attribute", { name: k, x: fmt(t.x), y: fmt(t.y), size: fmt(t.size), layer, rot: rot !== "R0" ? rot : undefined, align: t.align || undefined }));
+      }
+    }
     return e;
   });
   const signals = [];
