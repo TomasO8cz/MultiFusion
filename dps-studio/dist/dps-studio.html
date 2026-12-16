@@ -2952,6 +2952,7 @@ class GridRouter {
         ctx.cntJ.set(bestTry.J);
       }
     }
+    if (!this.noClean) this.repairFailed(ctx, routes, order);
     if (this.allowJumpers && !this.noClean) this.dropJumpers(ctx, routes, order);
     const out = { wires: [], jumpers: [], vias: [], failed: [], unrouted: 0, length: 0 };
     for (const ni of order) {
@@ -2970,6 +2971,61 @@ class GridRouter {
       if (r.unrouted) out.failed.push(this.m.nets[ni].name);
     }
     return out;
+  }
+
+  /**
+   * Rip-up and retry for connections that are still open: for every unrouted net, one neighbour net
+   * at a time is ripped up (nearest first), the open net is routed through the gap (hard
+   * obstacles), the neighbour is routed again around it. Kept only when both are complete, or the
+   * number of open connections goes down.
+   */
+  repairFailed(ctx, routes, order) {
+    const open = (r) => (r ? r.unrouted : 0);
+    const failedNets = () => order.filter((ni) => open(routes[ni]));
+    if (!failedNets().length) return;
+    const hard = ctx.hard;
+    ctx.hard = true;
+    const budget = Date.now() + (this.repairMs ?? 1500);
+    const centre = (ni) => {
+      const ps = this.m.nets[ni].pads.map((pi) => this.m.pads[pi].shape);
+      return [ps.reduce((a, p) => a + p.cx, 0) / ps.length, ps.reduce((a, p) => a + p.cy, 0) / ps.length];
+    };
+    for (let round = 0; round < 3 && failedNets().length && Date.now() < budget; round++) {
+      let progress = false;
+      for (const fi of failedNets()) {
+        const [fx, fy] = centre(fi);
+        const nbs = order.filter((n) => n !== fi && routes[n]).sort((a, b) => {
+          const [ax, ay] = centre(a);
+          const [bx, by] = centre(b);
+          return Math.hypot(ax - fx, ay - fy) - Math.hypot(bx - fx, by - fy);
+        });
+        for (const nb of nbs) {
+          if (Date.now() > budget) break;
+          if (!open(routes[fi])) break;
+          const o1 = routes[fi];
+          const o2 = routes[nb];
+          this.claim(ctx, o1, -1);
+          this.claim(ctx, o2, -1);
+          const r1 = this.routeNet(fi, ctx);
+          this.claim(ctx, r1, +1);
+          const r2 = this.routeNet(nb, ctx);
+          const before = open(o1) + open(o2);
+          const after = open(r1) + open(r2);
+          if (after < before) {
+            this.claim(ctx, r2, +1);
+            routes[fi] = r1;
+            routes[nb] = r2;
+            progress = true;
+          } else {
+            this.claim(ctx, r1, -1);
+            this.claim(ctx, o1, +1);
+            this.claim(ctx, o2, +1);
+          }
+        }
+      }
+      if (!progress) break;
+    }
+    ctx.hard = hard;
   }
 
   /**
@@ -3443,6 +3499,7 @@ function routeDesign(design, placements, rules, opts = {}) {
   router.turnCost = o.turnCost ?? 1.0;
   router.cleanTries = o.cleanTries ?? 6;
   router.dropMs = o.dropMs ?? 400;
+  router.repairMs = o.repairMs ?? 1500;
   if (o.presStart) router.presStart = o.presStart;
   const netOrder = model.nets.map((_, i) => i).filter((i) => model.nets[i].pads.length >= 2);
   const span = (i) => {
@@ -3694,6 +3751,7 @@ function evaluatePlacement(design, pl, opts = {}) {
     maxExpand: opts.quick ? 40000 : 150000,
     cleanTries: opts.quick ? 2 : 6,
     dropMs: opts.quick ? 150 : 400,
+    repairMs: opts.quick ? 120 : 1500,
   };
   const ro2 = design.routeOpts || {};
   // Bottom only: the quick passes of the search still may use (dear) jumpers – how many it needs is
