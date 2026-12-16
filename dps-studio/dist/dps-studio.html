@@ -3195,7 +3195,7 @@ class GridRouter {
       how[c] = -1;
       heap.push(h(c), c);
     }
-    const turn = 1.0 * G;
+    const turn = this.turnCost * G;
     const jmax = Math.min(32, Math.max(nx, ny)); // wire jumpers at most ~20 mm
     const closed = ctx.closed;
     let expanded = 0;
@@ -3362,6 +3362,7 @@ function routeDesign(design, placements, rules, opts = {}) {
   router.debug = !!o.debug;
   router.noClean = !!o.noClean;
   router.maxExpand = o.maxExpand ?? 150000;
+  router.turnCost = o.turnCost ?? 1.0;
   router.cleanTries = o.cleanTries ?? 6;
   router.dropMs = o.dropMs ?? 400;
   if (o.presStart) router.presStart = o.presStart;
