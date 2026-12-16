@@ -8,6 +8,7 @@ import { DEFAULT_SETTINGS, normalizeSettings } from "./settings.js";
 import { mount3d } from "./board3d.js";
 import { auditTransistors, auditSummary } from "./audit.js";
 import { makeZip } from "./zip.js";
+import { attachPanZoom } from "./panzoom.js";
 import { buildPrompt, askClaude, extractDescription, MODEL } from "./ai.js";
 import { listStoredLibs, putStoredLib, deleteStoredLib, getSetting, setSetting, putTemplate, getTemplate } from "./store.js";
 import { EXAMPLE_TEXT } from "./examples.js";
@@ -363,7 +364,7 @@ async function generateNow() {
     const r = res.design.resolved;
     const rt = res.routing;
     const routed = rt && !rt.unrouted ? "všechny spoje propojené" : rt ? `${rt.unrouted} spojů zbývá dotáhnout` : "";
-    msgs.unshift({ cls: "ok", msg: `Hotovo za ${((Date.now() - t0) / 1000).toFixed(1)} s: ${r.parts.length} součástek, ${r.nets.length} sítí, ${routed}. Stáhni soubory vpravo.` });
+    msgs.unshift({ cls: "ok", msg: `Hotovo za ${((Date.now() - t0) / 1000).toFixed(1)} s: ${r.parts.length} součástek, ${r.nets.length} sítí, ${routed}. Soubory ke stažení jsou nad náhledem.` });
   }
   if (res.ok && res.routing?.unrouted && !state.settings.allowJumpers) {
     msgs.push({ cls: "warn", msg: `Jen v Bottom zůstalo ${res.routing.unrouted} spojů nepropojených. Zkus víc pokusů nebo v Nastavení povol drátové propojky v Top.` });
@@ -606,13 +607,39 @@ net GND: X1.2 IO1.GND</pre>
 <p>Výchozí pravidla: spoje a mezery 40 mil, jen vrstva Bottom, propojky (když je povolíš) rovné ve vrstvě Top a nikdy do díry jiné součástky.</p>`;
 
 // ----------------------------------------------------------------------------- init
+const isPhone = () => window.matchMedia("(max-width: 760px)").matches;
+
+/** Phone layout: one pane at a time (left = libraries, mid = circuit, right = result tabs), switched from the bottom bar. */
+function setPane(pane) {
+  document.querySelector(".layout").dataset.pane = pane;
+  syncNav();
+}
+
+function syncNav() {
+  const pane = document.querySelector(".layout").dataset.pane;
+  const tab = document.querySelector(".tabs button.active")?.dataset.tab;
+  for (const b of document.querySelectorAll("#bottom-nav button")) {
+    const on = b.dataset.pane ? b.dataset.pane === pane : pane === "right" && b.dataset.tab === tab;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-current", on ? "page" : "false");
+  }
+}
+
 function initTabs() {
   for (const b of document.querySelectorAll(".tabs button")) {
     b.onclick = () => {
       for (const x of document.querySelectorAll(".tabs button")) x.classList.toggle("active", x === b);
       for (const body of document.querySelectorAll(".tab-body")) body.hidden = body.dataset.body !== b.dataset.tab;
+      if (isPhone()) document.querySelector(".layout").dataset.pane = "right";
+      syncNav();
     };
   }
+  for (const b of document.querySelectorAll("#bottom-nav button")) {
+    b.onclick = () => (b.dataset.pane ? setPane(b.dataset.pane) : showTab(b.dataset.tab));
+  }
+  for (const id of ["sch", "asm", "board"]) attachPanZoom(document.querySelector(`.tab-body[data-body="${id}"]`));
+  document.querySelector(".layout").dataset.pane = "mid";
+  syncNav();
 }
 
 // ----------------------------------------------------------------------------- settings
@@ -821,6 +848,7 @@ async function init() {
     e.target.value = "";
     onFiles(files);
   });
+  if (window.matchMedia("(pointer: coarse)").matches) $("file-libs").removeAttribute("accept"); // phone pickers hide unknown extensions
   $("search").addEventListener("input", renderResults);
   $("editor").addEventListener("input", saveText);
   $("editor").addEventListener("keydown", (e) => {
@@ -830,7 +858,10 @@ async function init() {
     }
   });
   for (const id of ["set-w", "set-h", "set-width", "set-clear", "set-gap", "set-single", "set-author"]) $(id).addEventListener("change", settingsToText);
-  $("btn-generate").onclick = generateNow;
+  $("btn-generate").onclick = async () => {
+    await generateNow();
+    if (isPhone() && state.result) showTab("board"); // on a phone show the result straight away
+  };
   $("btn-example").onclick = loadExample;
   $("btn-help").onclick = () => {
     document.querySelector('.tabs button[data-tab="help"]').hidden = false;
@@ -848,6 +879,13 @@ async function init() {
   $("btn-copy-prompt").onclick = copyPrompt;
   $("btn-ai").onclick = runAi;
   if ($("editor").value.trim() && state.files.size) generateNow();
+  registerOffline();
+}
+
+/** PWA: cache the app for offline use + "install to home screen" (only over http(s); a double-clicked file has no worker). */
+function registerOffline() {
+  if (!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)) return;
+  navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 
 init();
