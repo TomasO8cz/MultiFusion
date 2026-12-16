@@ -89,6 +89,7 @@ export function writeBoard(design, placements, extras = {}) {
   const { w, h } = design.board;
   const outline = [[0, 0, w, 0], [w, 0, w, h], [w, h, 0, h], [0, h, 0, 0]].map(([x1, y1, x2, y2]) =>
     el("wire", { x1: fmt(x1), y1: fmt(y1), x2: fmt(x2), y2: fmt(y2), width: 0, layer: 20 }));
+  for (const h of design.holes || []) outline.push(el("hole", { x: fmt(h.x), y: fmt(h.y), drill: fmt(h.d) }));
   for (const d of extras.dims || []) {
     outline.push(el("dimension", {
       x1: fmt(d.x1), y1: fmt(d.y1), x2: fmt(d.x2), y2: fmt(d.y2), x3: fmt(d.x3), y3: fmt(d.y3),

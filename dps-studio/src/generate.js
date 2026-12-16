@@ -72,13 +72,13 @@ export function* generateSteps(text, libraries, opts = {}) {
     for (const [i, pl] of cands.entries()) {
       yield `Propojuji spoje (varianta ${i + 1}/${cands.length})…`;
       const author = placeAuthor(design, pl);
-      const r = routeDesign(design, pl, design.rules, { tries: 2, iterations: 12, timeMs: 1500, obstacles: author ? [author.obstacle] : [] });
+      const r = routeDesign(design, pl, design.rules, { tries: 2, iterations: 12, timeMs: 1500, obstacles: obstaclesFor(design, author) });
       const score = [r.unrouted, r.drc.length, r.jumpers.length, r.length];
       if (better(score, best?.score)) best = { pl, author, routing: r, score };
     }
     if (best.routing.unrouted || best.routing.jumpers.length) {
       yield "Dolaďuji spoje nejlepší varianty…";
-      const r = routeDesign(design, best.pl, design.rules, { tries: 6, iterations: 30, timeMs: 3000, seed: seed + 7, obstacles: best.author ? [best.author.obstacle] : [] });
+      const r = routeDesign(design, best.pl, design.rules, { tries: 6, iterations: 30, timeMs: 3000, seed: seed + 7, obstacles: obstaclesFor(design, best.author) });
       const score = [r.unrouted, r.drc.length, r.jumpers.length, r.length];
       if (better(score, best.score)) best = { ...best, routing: r, score };
     }
@@ -117,6 +117,13 @@ export function* generateSteps(text, libraries, opts = {}) {
   res.bomCsv = bomCsv(res.bom);
   res.ok = design.errors.length === 0;
   return res;
+}
+
+/** Things tracks must keep away from: the author text and every extra hole (settings > otvory). */
+function obstaclesFor(design, author) {
+  const out = author ? [author.obstacle] : [];
+  for (const h of design.holes || []) out.push({ k: "rr", cx: h.x, cy: h.y, hx: 0, hy: 0, r: h.d / 2 + 0.6 });
+  return out;
 }
 
 /**

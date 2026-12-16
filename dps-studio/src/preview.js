@@ -157,10 +157,18 @@ const BOARD_COLORS = {
 
 /**
  * The board as it is in the generated .brd (tracks, jumpers, pads, outline, dimensions, author
- * text), plus dashed airwires for the connections the router could not make.
+ * text), plus (optionally, solid) lines for the connections the router could not make.
  * unrouted: [{a:[x,y], b:[x,y]}]
  */
-export function routedBoardSvg(brdText, unrouted = []) {
+export function routedBoardSvg(brdText, unrouted = [], opts = {}) {
+  const col = opts.colors || {};
+  const COLORS = { ...BOARD_COLORS };
+  if (col.bottom) COLORS[16] = col.bottom;
+  if (col.top) COLORS[1] = col.top;
+  if (col.pads) COLORS[17] = COLORS[18] = col.pads;
+  if (col.silk) COLORS[21] = col.silk;
+  if (col.dims) COLORS[20] = col.dims;
+  const bg = col.board || "#fbfaf7";
   const scene = boardScene(brdText).filter((it) => BOARD_COLORS[it.layer] || it.t === "hole");
   const [x1, y1, x2, y2] = sceneBounds(scene);
   const m = 2;
@@ -168,9 +176,9 @@ export function routedBoardSvg(brdText, unrouted = []) {
   const P = (pts) => pts.map(([x, y]) => `${n(x)},${n(-y)}`).join(" ");
   const order = (it) => ({ 21: 1, 51: 1, 20: 2, 16: 3, 17: 4, 18: 4, 1: 5, 25: 6, 27: 6, 23: 7 })[it.layer] || 3;
   let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.map(n).join(" ")}" class="board-svg" font-family="Helvetica, Arial, sans-serif">`;
-  s += `<rect x="${n(vb[0])}" y="${n(vb[1])}" width="${n(vb[2])}" height="${n(vb[3])}" fill="#fbfaf7"/>`;
+  s += `<rect x="${n(vb[0])}" y="${n(vb[1])}" width="${n(vb[2])}" height="${n(vb[3])}" fill="${bg}"/>`;
   for (const it of scene.slice().sort((a, b) => order(a) - order(b))) {
-    const c = BOARD_COLORS[it.layer] || "#000";
+    const c = COLORS[it.layer] || "#000";
     if (it.t === "line") {
       const w = it.layer === 1 ? 0.6 : Math.max(it.w, 0.1);
       s += `<polyline points="${P(it.pts)}" fill="none" stroke="${c}" stroke-width="${n(w)}" stroke-linecap="round" stroke-linejoin="round"${it.layer === 1 ? ' opacity="0.85"' : ""}/>`;
@@ -179,8 +187,8 @@ export function routedBoardSvg(brdText, unrouted = []) {
       s += it.w > 0 ? `<circle cx="${n(it.x)}" cy="${n(-it.y)}" r="${n(it.r)}" fill="none" stroke="${c}" stroke-width="${n(it.w)}"/>` : `<circle cx="${n(it.x)}" cy="${n(-it.y)}" r="${n(it.r)}" fill="${c}"/>`;
     } else if (it.t === "pad") {
       s += it.pts ? `<polygon points="${P(it.pts)}" fill="${c}"/>` : `<circle cx="${n(it.x)}" cy="${n(-it.y)}" r="${n(it.r)}" fill="${c}"/>`;
-      if (it.hole > 0) s += `<circle cx="${n(it.x)}" cy="${n(-it.y)}" r="${n(it.hole)}" fill="#fbfaf7"/>`;
-    } else if (it.t === "hole") s += `<circle cx="${n(it.x)}" cy="${n(-it.y)}" r="${n(it.r)}" fill="#fbfaf7" stroke="#444" stroke-width="0.1"/>`;
+      if (it.hole > 0) s += `<circle cx="${n(it.x)}" cy="${n(-it.y)}" r="${n(it.hole)}" fill="${bg}"/>`;
+    } else if (it.t === "hole") s += `<circle cx="${n(it.x)}" cy="${n(-it.y)}" r="${n(it.r)}" fill="${bg}" stroke="#444" stroke-width="0.1"/>`;
     else if (it.t === "text") {
       const L = layoutText(it);
       const fs = it.size * EM_PER_SIZE;
@@ -188,8 +196,11 @@ export function routedBoardSvg(brdText, unrouted = []) {
       s += `<text transform="matrix(${n(L.gx)} ${n(-L.gy)} ${n(-L.vx)} ${n(L.vy)} ${n(L.x)} ${n(-L.y)})" font-size="${n(fs)}" fill="${c}">${esc(it.s)}</text>`;
     }
   }
-  for (const a of unrouted) {
-    s += `<line x1="${n(a.a[0])}" y1="${n(-a.a[1])}" x2="${n(a.b[0])}" y2="${n(-a.b[1])}" stroke="#e0a100" stroke-width="0.25" stroke-dasharray="0.8 0.5"/>`;
+  // unrouted connections: only when asked for in the settings, and never as dashed lines
+  if (opts.showUnrouted) {
+    for (const a of unrouted) {
+      s += `<line x1="${n(a.a[0])}" y1="${n(-a.a[1])}" x2="${n(a.b[0])}" y2="${n(-a.b[1])}" stroke="#e0a100" stroke-width="0.2"/>`;
+    }
   }
   return s + "</svg>";
 }

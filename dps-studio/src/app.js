@@ -3,7 +3,10 @@
 import { loadLibraryFile, buildCatalog, searchCatalog } from "./library.js";
 import { parseDesign, nextPartName, SCHOOL_RULES } from "./design.js";
 import { generateSteps } from "./generate.js";
-import { routedBoardSvg, schematicFileSvg } from "./preview.js";
+import { routedBoardSvg, schematicFileSvg, boardSvg } from "./preview.js";
+import { DEFAULT_SETTINGS, normalizeSettings, withSettings } from "./settings.js";
+import { mount3d } from "./board3d.js";
+import { auditTransistors, auditSummary } from "./audit.js";
 import { makeZip } from "./zip.js";
 import { buildPrompt, askClaude, extractDescription, MODEL } from "./ai.js";
 import { listStoredLibs, putStoredLib, deleteStoredLib, getSetting, setSetting, putTemplate, getTemplate } from "./store.js";
@@ -26,6 +29,8 @@ const state = {
   schematics: new Map(), // file name -> .sch text of schematics the user drew (kept as drawn)
   templates: new Map(), // file name -> .f3z bytes of dropped projects (this session)
   busy: false,
+  settings: normalizeSettings(null),
+  view3d: null,
 };
 
 // ----------------------------------------------------------------------------- libraries
@@ -129,11 +134,16 @@ function useSchematic(fileName) {
 function renderLibs() {
   const ul = $("lib-list");
   ul.innerHTML = "";
-  if (!state.files.size) {
-    ul.innerHTML = `<li><small>Zatím žádná knihovna. Zkus <b>Ukázka</b> nahoře.</small></li>`;
+  // the school libraries are built in: locked, hidden, not removable – only a summary is shown
+  const locked = [...state.files.values()].filter((f) => f.builtin);
+  const nLocked = locked.reduce((a, f) => a + f.libraries.reduce((s2, l) => s2 + l.devicesets.size, 0), 0);
+  $("lib-locked").innerHTML = locked.length ? `🔒 <b>Školní knihovny</b> jsou vestavěné a zamčené: ${locked.length} souborů, ${nLocked} součástek.` : "";
+  const own = [...state.files].filter(([, f]) => !f.builtin);
+  if (!own.length) {
+    ul.innerHTML = locked.length ? "" : `<li><small>Zatím žádná knihovna. Zkus <b>Ukázka</b> nahoře.</small></li>`;
     return;
   }
-  for (const [fileName, f] of state.files) {
+  for (const [fileName, f] of own) {
     const n = f.libraries.reduce((s, l) => s + l.devicesets.size, 0);
     const li = document.createElement("li");
     const names = f.kind === "lbr" ? "" : ` <small>(${f.libraries.length} knihoven)</small>`;
@@ -319,9 +329,10 @@ async function generateNow() {
   let res;
   try {
     // a schematic named in the description but not used this session: take it from the libraries
-    const want = parseDesign($("editor").value).schematic;
+    const text = withSettings($("editor").value, state.settings);
+    const want = parseDesign(text).schematic;
     if (want && !state.schematics.has(want) && state.files.has(want)) state.schematics.set(want, state.files.get(want).text);
-    const it = generateSteps($("editor").value, state.libraries, { schematics: state.schematics });
+    const it = generateSteps(text, state.libraries, { schematics: state.schematics, attempts: state.settings.attempts, bottomOnly: true });
     for (;;) {
       const step = it.next();
       if (step.done) {
@@ -356,12 +367,34 @@ async function generateNow() {
   if (!res.ok) return;
   settingsFromText();
   $("board-view").className = "view";
-  $("board-view").innerHTML = routedBoardSvg(res.brd, res.missing);
+  renderViews();
   $("sch-view").className = "view";
   $("sch-view").innerHTML = schematicFileSvg(res.sch);
+  $("asm-view").className = "view";
+  $("asm-view").innerHTML = boardSvg(res, { airwires: false });
   renderBom(res.bom);
   const rt = res.routing;
   $("stats").textContent = `${res.design.board.w} × ${res.design.board.h} mm` + (rt ? ` · spoje ${Math.round(rt.length)} mm · propojky ${rt.jumpers.length}` : "");
+}
+
+/** Board view + 3D view with the colours from the settings (re-drawn when they change). */
+function renderViews() {
+  const res = state.result;
+  if (!res) return;
+  const c = state.settings.colors;
+  $("board-view").className = "view";
+  $("board-view").innerHTML = routedBoardSvg(res.brd, res.missing, { colors: c, showUnrouted: state.settings.showUnrouted });
+  if (state.view3d) {
+    state.view3d.destroy();
+    state.view3d = null;
+  }
+  if (state.settings.features.board3d) {
+    try {
+      state.view3d = mount3d($("b3d-canvas"), res, c);
+    } catch (e) {
+      console.warn("3D", e);
+    }
+  }
 }
 
 function renderBom(rows) {
@@ -568,6 +601,111 @@ function initTabs() {
   }
 }
 
+// ----------------------------------------------------------------------------- settings
+function saveSettings() {
+  setSetting("settings", JSON.stringify(state.settings));
+}
+
+function applyFeatures() {
+  const f = state.settings.features;
+  for (const b of document.querySelectorAll(".tabs button[data-feature]")) b.hidden = !f[b.dataset.feature];
+  const act = document.querySelector(".tabs button.active");
+  if (act && act.hidden) showTab("sch");
+}
+
+function renderHoles() {
+  const tb = $("holes-body");
+  tb.innerHTML = "";
+  state.settings.holes.forEach((h, i) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${h.x}</td><td>${h.y}</td><td>${h.d}</td><td></td>`;
+    const del = document.createElement("button");
+    del.type = "button";
+    del.textContent = "✕";
+    del.onclick = () => {
+      state.settings.holes.splice(i, 1);
+      saveSettings();
+      renderHoles();
+    };
+    tr.lastChild.appendChild(del);
+    tb.appendChild(tr);
+  });
+}
+
+function initSettingsUi() {
+  try {
+    state.settings = normalizeSettings(JSON.parse(getSetting("settings", "null")));
+  } catch {
+    state.settings = normalizeSettings(null);
+  }
+  const S = state.settings;
+  const colorIds = { bottom: "col-bottom", top: "col-top", pads: "col-pads", silk: "col-silk", dims: "col-dims", board: "col-board" };
+  const sync = () => {
+    for (const [k, id] of Object.entries(colorIds)) $(id).value = S.colors[k];
+    $("set-unrouted").checked = S.showUnrouted;
+    $("set-attempts").value = S.attempts;
+    for (const k of Object.keys(S.features)) $("feat-" + k).checked = S.features[k];
+    renderHoles();
+    applyFeatures();
+  };
+  sync();
+  for (const [k, id] of Object.entries(colorIds)) {
+    $(id).oninput = () => {
+      S.colors[k] = $(id).value;
+      saveSettings();
+      renderViews();
+    };
+  }
+  $("col-reset").onclick = () => {
+    S.colors = { ...DEFAULT_SETTINGS.colors };
+    saveSettings();
+    sync();
+    renderViews();
+  };
+  $("set-unrouted").onchange = () => {
+    S.showUnrouted = $("set-unrouted").checked;
+    saveSettings();
+    renderViews();
+  };
+  $("set-attempts").onchange = () => {
+    S.attempts = normalizeSettings({ attempts: $("set-attempts").value }).attempts;
+    $("set-attempts").value = S.attempts;
+    saveSettings();
+  };
+  for (const k of Object.keys(S.features)) {
+    $("feat-" + k).onchange = () => {
+      S.features[k] = $("feat-" + k).checked;
+      saveSettings();
+      applyFeatures();
+      renderViews();
+    };
+  }
+  $("hole-add").onclick = () => {
+    const h = { x: parseFloat($("hole-x").value), y: parseFloat($("hole-y").value), d: parseFloat($("hole-d").value) };
+    if (![h.x, h.y, h.d].every(Number.isFinite) || h.d <= 0) return;
+    S.holes.push(h);
+    saveSettings();
+    renderHoles();
+  };
+  $("hole-corners").onclick = () => {
+    const d = parseDesign($("editor").value);
+    const m = 4;
+    for (const [x, y] of [[m, m], [d.board.w - m, m], [d.board.w - m, d.board.h - m], [m, d.board.h - m]]) S.holes.push({ x, y, d: 3.2 });
+    saveSettings();
+    renderHoles();
+  };
+  $("btn-settings").onclick = () => $("dlg-settings").showModal();
+  $("btn-audit").onclick = () => {
+    const rows = auditTransistors(state.libraries);
+    const sum = auditSummary(rows);
+    const out = $("audit-out");
+    out.hidden = false;
+    out.textContent =
+      `Zkontrolováno ${sum.total} tranzistorových zařízení, k ověření: ${sum.bad}.\n` +
+      sum.badRows.slice(0, 60).map((r) => `[${r.lib}] ${r.deviceset}${r.device ? "/" + r.device : ""} (${r.package}): ${r.problems.filter((p) => !p.startsWith("chybí 3D")).join("; ")}`).join("\n");
+  };
+}
+
 function showTab(name) {
   document.querySelector(`.tabs button[data-tab="${name}"]`).click();
 }
@@ -675,7 +813,11 @@ async function init() {
   for (const id of ["set-w", "set-h", "set-width", "set-clear", "set-gap", "set-single", "set-author"]) $(id).addEventListener("change", settingsToText);
   $("btn-generate").onclick = generateNow;
   $("btn-example").onclick = loadExample;
-  $("btn-help").onclick = () => showTab("help");
+  $("btn-help").onclick = () => {
+    document.querySelector('.tabs button[data-tab="help"]').hidden = false;
+    showTab("help");
+  };
+  initSettingsUi();
   $("dl-zip").onclick = downloadAll;
   $("dl-f3z").onclick = downloadF3z;
   $("dl-pdf-sch").onclick = () => downloadPdf("schema");
@@ -686,8 +828,7 @@ async function init() {
   $("dl-bom").onclick = () => state.result && download(`${state.result.name}_rozpiska.csv`, state.result.bomCsv, "text/csv;charset=utf-8");
   $("btn-copy-prompt").onclick = copyPrompt;
   $("btn-ai").onclick = runAi;
-  if (!state.files.size) showTab("help");
-  else if ($("editor").value.trim()) generateNow();
+  if ($("editor").value.trim() && state.files.size) generateNow();
 }
 
 init();
