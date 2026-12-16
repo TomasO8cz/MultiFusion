@@ -335,7 +335,7 @@ async function generateNow() {
     const text = $("editor").value;
     const want = parseDesign(text).schematic;
     if (want && !state.schematics.has(want) && state.files.has(want)) state.schematics.set(want, state.files.get(want).text);
-    const it = generateSteps(text, state.libraries, { schematics: state.schematics, attempts: state.settings.attempts, bottomOnly: true, holes: state.settings.holes });
+    const it = generateSteps(text, state.libraries, { schematics: state.schematics, attempts: state.settings.attempts, bottomOnly: !state.settings.allowJumpers, holes: state.settings.holes });
     for (;;) {
       const step = it.next();
       if (step.done) {
@@ -364,6 +364,9 @@ async function generateNow() {
     const rt = res.routing;
     const routed = rt && !rt.unrouted ? "všechny spoje propojené" : rt ? `${rt.unrouted} spojů zbývá dotáhnout` : "";
     msgs.unshift({ cls: "ok", msg: `Hotovo za ${((Date.now() - t0) / 1000).toFixed(1)} s: ${r.parts.length} součástek, ${r.nets.length} sítí, ${routed}. Stáhni soubory vpravo.` });
+  }
+  if (res.ok && res.routing?.unrouted && !state.settings.allowJumpers) {
+    msgs.push({ cls: "warn", msg: `Jen v Bottom zůstalo ${res.routing.unrouted} spojů nepropojených. Zkus víc pokusů nebo v Nastavení povol drátové propojky v Top.` });
   }
   showMessages(msgs);
   for (const id of ["dl-zip", "dl-sch", "dl-brd", "dl-bom", "dl-f3z", "dl-pdf-sch", "dl-pdf-cu", "dl-pdf-as"]) $(id).disabled = !res.ok;
@@ -646,6 +649,7 @@ function initSettingsUi() {
   const sync = () => {
     for (const [k, id] of Object.entries(colorIds)) $(id).value = S.colors[k];
     $("set-unrouted").checked = S.showUnrouted;
+    $("set-jumpers").checked = S.allowJumpers;
     $("set-attempts").value = S.attempts;
     for (const k of Object.keys(S.features)) $("feat-" + k).checked = S.features[k];
     renderHoles();
@@ -669,6 +673,10 @@ function initSettingsUi() {
     S.showUnrouted = $("set-unrouted").checked;
     saveSettings();
     renderViews();
+  };
+  $("set-jumpers").onchange = () => {
+    S.allowJumpers = $("set-jumpers").checked;
+    saveSettings();
   };
   $("set-attempts").onchange = () => {
     S.attempts = normalizeSettings({ attempts: $("set-attempts").value }).attempts;

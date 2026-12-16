@@ -10,6 +10,7 @@ export const DEFAULT_SETTINGS = {
     dims: "#444444",
     board: "#fbfaf7",
   },
+  allowJumpers: false, // false = only Bottom (blue); true = router may add straight Top wire jumpers
   showUnrouted: false, // unrouted connections are NOT drawn as dashed lines unless asked for
   attempts: 30, // routing attempts (10 – 10000): the router retries until every net is connected
   holes: [], // [{x, y, d}] extra holes in mm; the router keeps tracks away from them
@@ -26,6 +27,7 @@ export function normalizeSettings(raw) {
   const s = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
   if (!raw || typeof raw !== "object") return s;
   for (const k of Object.keys(s.colors)) if (HEX.test(raw.colors?.[k] || "")) s.colors[k] = raw.colors[k];
+  if (typeof raw.allowJumpers === "boolean") s.allowJumpers = raw.allowJumpers;
   if (typeof raw.showUnrouted === "boolean") s.showUnrouted = raw.showUnrouted;
   const a = Math.round(Number(raw.attempts));
   if (Number.isFinite(a)) s.attempts = Math.min(ATTEMPTS_MAX, Math.max(ATTEMPTS_MIN, a));
