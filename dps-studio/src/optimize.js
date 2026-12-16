@@ -34,6 +34,7 @@ export function evaluatePlacement(design, pl, opts = {}) {
     maxExpand: opts.quick ? 40000 : 150000,
     cleanTries: opts.quick ? 2 : 6,
     dropMs: opts.quick ? 150 : 400,
+    repairMs: opts.quick ? 120 : 1500,
   };
   const ro2 = design.routeOpts || {};
   // Bottom only: the quick passes of the search still may use (dear) jumpers – how many it needs is
