@@ -1,7 +1,7 @@
 # Ukázka se školními knihovnami z library.io (PaJa, GM99, gme_diody, Kondenzátory)
 # Zapojení = kontrolní práce "KP 1/2" (tři LED, zenerky, BC547/BC640)
 title KP 1_2 semafor
-author Prijmeni_TRIDA
+author Tomáš Řezanina
 board 45x55
 rules school
 

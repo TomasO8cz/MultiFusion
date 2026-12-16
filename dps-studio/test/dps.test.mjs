@@ -184,10 +184,10 @@ test("router: a hand placement (KP 1/2) is routed completely on Bottom with clea
 test("KP 1/2 example: author text, dimensions and routed tracks end up in the board", () => {
   const r = generate(read("../examples/semafor_kp.txt"), schoolLibs(), { candidates: 1 });
   assert.ok(r.ok, JSON.stringify(r.errors));
-  assert.equal(r.design.author, "Prijmeni_TRIDA");
+  assert.equal(r.design.author, "Tomáš Řezanina");
   const brd = parseXml(r.brd);
   const plain = path(brd, "drawing/board/plain");
-  const t = kids(plain, "text").find((x) => x.children[0]?.text === "Prijmeni_TRIDA");
+  const t = kids(plain, "text").find((x) => x.children[0]?.text === "Tomáš Řezanina");
   assert.ok(t && t.attrs.layer === "20", "author text on layer 20");
   const dims = kids(plain, "dimension");
   assert.ok(dims.length >= 5, "board size + LED chain + row distance");
@@ -286,4 +286,39 @@ test("library.io bookmarklet is valid JavaScript", () => {
   const url = libraryIoBookmarklet();
   assert.ok(url.startsWith("javascript:"));
   assert.doesNotThrow(() => new Function(decodeURIComponent(url.slice("javascript:".length))));
+});
+
+// ---------------------------------------------------------------------------- board quality
+test("generate: bottomOnly gives no Top jumpers, holes stay free, labels are smashed and apart", () => {
+  const holes = [{ x: 4, y: 4, d: 3.2 }, { x: 41, y: 51, d: 3.2 }];
+  const r = generate(read("../examples/semafor_kp.txt"), schoolLibs(), { attempts: 4, bottomOnly: true, holes, candidates: 1 });
+  assert.ok(r.ok, JSON.stringify(r.errors));
+  assert.equal(r.routing.jumpers.length, 0);
+  const brd = parseXml(r.brd);
+  assert.equal(kids(path(brd, "drawing/board/plain"), "hole").length, 2);
+  for (const p of r.design.resolved.parts) {
+    const pl = r.placements[p.name];
+    const b = p.pkg.bbox.transformed(pl.rot, pl.x, pl.y);
+    for (const h of holes) assert.ok(!(h.x > b.x1 - 1.6 && h.x < b.x2 + 1.6 && h.y > b.y1 - 1.6 && h.y < b.y2 + 1.6), `${p.name} on a hole`);
+  }
+  const els = kids(path(brd, "drawing/board/elements"), "element");
+  assert.ok(els.every((e) => e.attrs.smashed === "yes" && kids(e, "attribute").some((a) => a.attrs.name === "NAME")));
+  // no two labels on top of each other
+  const boxes = [...r.labels.values()].flatMap((l) => Object.values(l)).map((t) => [t.x, t.y]);
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) assert.ok(Math.hypot(boxes[i][0] - boxes[j][0], boxes[i][1] - boxes[j][1]) > 0.5);
+});
+
+test("router: tracks run horizontal/vertical, a jumper's ends are never under a part", () => {
+  const r = generate(read("../examples/semafor_kp.txt"), schoolLibs(), { attempts: 4, candidates: 1 });
+  const diag = r.routing.wires.filter((w) => Math.abs(w.a[0] - w.b[0]) > 0.01 && Math.abs(w.a[1] - w.b[1]) > 0.01);
+  const len = (w) => Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
+  const total = r.routing.wires.reduce((s, w) => s + len(w), 0);
+  assert.ok(diag.reduce((s, w) => s + len(w), 0) < total * 0.25, "mostly orthogonal tracks");
+  for (const j of r.routing.jumpers) {
+    for (const p of r.design.resolved.parts) {
+      const pl = r.placements[p.name];
+      const b = p.pkg.bbox.transformed(pl.rot, pl.x, pl.y);
+      for (const [x, y] of [j.a, j.b]) assert.ok(!(x > b.x1 && x < b.x2 && y > b.y1 && y < b.y2), `jumper end under ${p.name}`);
+    }
+  }
 });
