@@ -10,6 +10,7 @@
 import { BBox } from "./geometry.js";
 import { routeDesign } from "./router.js";
 import { placeAuthor } from "./boardextras.js";
+import { missingAirwires } from "./airwires.js";
 
 const STEP = 1.27;
 
@@ -37,10 +38,7 @@ export function evaluatePlacement(design, pl, opts = {}) {
     repairMs: opts.quick ? 120 : 1500,
   };
   const ro2 = design.routeOpts || {};
-  // Bottom only: the quick passes of the search still may use (dear) jumpers – how many it needs is
-  // a much smoother guide towards a Bottom-only layout than the count of failed connections; the
-  // final pass then routes without any (generate.js)
-  ro.jumpers = ro2.jumpers !== false || !!opts.quick;
+  ro.jumpers = ro2.jumpers !== false;
   const holes = (ro2.holes || []).map((h) => ({ k: "rr", cx: h.x, cy: h.y, hx: h.d / 2, hy: h.d / 2, r: h.d / 2 }));
   let routing = routeDesign(design, pl, design.rules, { ...ro, obstacles: holes });
   let author = placeAuthor(design, pl, 1.0, routing, design.keepouts);
@@ -48,7 +46,10 @@ export function evaluatePlacement(design, pl, opts = {}) {
     author = placeAuthor(design, pl, 1.0, null, design.keepouts);
     routing = routeDesign(design, pl, design.rules, { ...ro, obstacles: [...holes, author.obstacle] });
   }
-  return { pl, author, routing, cost: routingCost(routing) };
+  let cost = routingCost(routing);
+  // a smooth guide: how far apart the still open connections are (closer = nearer to a solution)
+  if (routing.unrouted) cost += missingAirwires(design, pl, routing).reduce((t, w) => t + Math.hypot(w.a[0] - w.b[0], w.a[1] - w.b[1]), 0) * 20;
+  return { pl, author, routing, cost };
 }
 
 /**

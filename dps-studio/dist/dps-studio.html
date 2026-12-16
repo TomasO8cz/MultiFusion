@@ -2492,8 +2492,67 @@ function checkConsistency(schText, brdText) {
 
 return { checkConsistency };
 })();
-// ---- src/router.js
+// ---- src/airwires.js
 const __m10 = (() => {
+const { padWorld } = __m4;
+
+/**
+ * Connections the router left open: for every net, the pads/track pieces that are not connected
+ * by tracks or jumpers, joined by the shortest airwires. [{net, a:[x,y], b:[x,y]}]
+ */
+function missingAirwires(design, placements, routing) {
+  if (!routing || !routing.failed.length) return [];
+  const out = [];
+  for (const net of design.resolved.nets.filter((x) => routing.failed.includes(x.name))) {
+    const pads = [];
+    for (const c of net.conns) {
+      if (!c.part.pkg || !placements[c.part.name]) continue;
+      const con = c.part.device.connects.find((x) => x.gate === c.gate && x.pin === c.pin);
+      for (const pad of con ? con.pads : []) pads.push(padWorld(c.part, pad, placements[c.part.name]));
+    }
+    const segs = [...routing.wires, ...routing.jumpers].filter((w) => w.net === net.name);
+    // union-find over pads (0..P-1) and segments (P..)
+    const parent = [...Array(pads.length + segs.length).keys()];
+    const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+    const join = (a, b) => {
+      parent[find(a)] = find(b);
+    };
+    const onSeg = ([px, py], w) => {
+      const [ax, ay] = w.a;
+      const [bx, by] = w.b;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const L = dx * dx + dy * dy;
+      const t = L ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L)) : 0;
+      return Math.hypot(px - ax - t * dx, py - ay - t * dy) < 0.02;
+    };
+    segs.forEach((w, i) => {
+      pads.forEach((p, k) => {
+        if (onSeg(p, w)) join(k, pads.length + i);
+      });
+      segs.forEach((v, j) => {
+        if (j !== i && (onSeg(w.a, v) || onSeg(w.b, v))) join(pads.length + i, pads.length + j);
+      });
+    });
+    // Kruskal over pad pairs of different components
+    const edges = [];
+    for (let i = 0; i < pads.length; i++) {
+      for (let j = i + 1; j < pads.length; j++) edges.push([Math.hypot(pads[i][0] - pads[j][0], pads[i][1] - pads[j][1]), i, j]);
+    }
+    edges.sort((a, b) => a[0] - b[0]);
+    for (const [, i, j] of edges) {
+      if (find(i) === find(j)) continue;
+      join(i, j);
+      out.push({ net: net.name, a: pads[i], b: pads[j] });
+    }
+  }
+  return out;
+}
+
+return { missingAirwires };
+})();
+// ---- src/router.js
+const __m11 = (() => {
 const { BBox, MIL, parseRot } = __m1;
 const { padWorld } = __m4;
 // Single-sided grid router, school style.
@@ -3481,7 +3540,7 @@ function routeDesign(design, placements, rules, opts = {}) {
 return { shapeDist, checkRouting, routeDesign };
 })();
 // ---- src/font.js
-const __m11 = (() => {
+const __m12 = (() => {
 
 // Helvetica metrics (Adobe core font AFM, 1/1000 em) – used to size and align texts the way a
 // proportional font prints them, and to reserve space for texts on the board.
@@ -3517,9 +3576,9 @@ function textWidth(text, size) {
 return { EM_PER_SIZE, CAP, charWidth, textWidth };
 })();
 // ---- src/boardextras.js
-const __m12 = (() => {
+const __m13 = (() => {
 const { BBox } = __m1;
-const { textWidth } = __m11;
+const { textWidth } = __m12;
 // Things the school wants on the board drawing besides parts and tracks:
 //  * the author text, e.g. "Tomáš Řezanina" (layer 20, prints on both the copper and the assembly PDF)
 //  * dimensions (layer 20): board size, and positions of parts whose position is given (at=)
@@ -3635,10 +3694,11 @@ function round(v) {
 return { AUTHOR_SIZE, placeAuthor, boardDimensions };
 })();
 // ---- src/optimize.js
-const __m13 = (() => {
+const __m14 = (() => {
 const { BBox } = __m1;
-const { routeDesign } = __m10;
-const { placeAuthor } = __m12;
+const { routeDesign } = __m11;
+const { placeAuthor } = __m13;
+const { missingAirwires } = __m10;
 // Placement improvement with the router in the loop.
 //
 // The placer's own cost (airwire length + crossings) is only a guess at how well a single-sided board
@@ -3647,6 +3707,7 @@ const { placeAuthor } = __m12;
 // keeping a change when the routed result gets better:
 //   unrouted connections  >>  number of jumpers  >>  jumper wire length  >>  track length.
 // Deterministic for a given seed (own PRNG, the router is seeded too).
+
 
 
 
@@ -3676,10 +3737,7 @@ function evaluatePlacement(design, pl, opts = {}) {
     repairMs: opts.quick ? 120 : 1500,
   };
   const ro2 = design.routeOpts || {};
-  // Bottom only: the quick passes of the search still may use (dear) jumpers – how many it needs is
-  // a much smoother guide towards a Bottom-only layout than the count of failed connections; the
-  // final pass then routes without any (generate.js)
-  ro.jumpers = ro2.jumpers !== false || !!opts.quick;
+  ro.jumpers = ro2.jumpers !== false;
   const holes = (ro2.holes || []).map((h) => ({ k: "rr", cx: h.x, cy: h.y, hx: h.d / 2, hy: h.d / 2, r: h.d / 2 }));
   let routing = routeDesign(design, pl, design.rules, { ...ro, obstacles: holes });
   let author = placeAuthor(design, pl, 1.0, routing, design.keepouts);
@@ -3687,7 +3745,10 @@ function evaluatePlacement(design, pl, opts = {}) {
     author = placeAuthor(design, pl, 1.0, null, design.keepouts);
     routing = routeDesign(design, pl, design.rules, { ...ro, obstacles: [...holes, author.obstacle] });
   }
-  return { pl, author, routing, cost: routingCost(routing) };
+  let cost = routingCost(routing);
+  // a smooth guide: how far apart the still open connections are (closer = nearer to a solution)
+  if (routing.unrouted) cost += missingAirwires(design, pl, routing).reduce((t, w) => t + Math.hypot(w.a[0] - w.b[0], w.a[1] - w.b[1]), 0) * 20;
+  return { pl, author, routing, cost };
 }
 
 /**
@@ -3813,9 +3874,9 @@ function round(v) {
 return { routingCost, evaluatePlacement, improvePlacement };
 })();
 // ---- src/labels.js
-const __m14 = (() => {
+const __m15 = (() => {
 const { BBox } = __m1;
-const { textWidth } = __m11;
+const { textWidth } = __m12;
 const { kids, textOf } = __m0;
 const { padWorld } = __m4;
 // Part labels (name and value) placed so they do not collide: the board gets "smashed" NAME/VALUE
@@ -3940,21 +4001,23 @@ function round(v) {
 return { placeLabels };
 })();
 // ---- src/generate.js
-const __m15 = (() => {
+const __m16 = (() => {
 const { parseDesign, resolveDesign } = __m3;
 const { autoPlace, annealPlacement, airwires, padWorld } = __m4;
 const { layoutSchematic, writeSchematic } = __m6;
 const { writeBoard } = __m7;
 const { buildBom, bomCsv } = __m8;
 const { checkConsistency } = __m9;
-const { evaluatePlacement, improvePlacement } = __m13;
-const { placeAuthor, boardDimensions } = __m12;
-const { placeLabels } = __m14;
+const { missingAirwires } = __m10;
+const { evaluatePlacement, improvePlacement } = __m14;
+const { placeAuthor, boardDimensions } = __m13;
+const { placeLabels } = __m15;
 const { BBox } = __m1;
 // Whole pipeline: text description + libraries -> .sch, .brd (placed + routed), BOM, previews.
 //
 // generateSteps() is a generator that yields progress messages between the slow phases, so the
 // browser can repaint; generate() runs it to the end synchronously (tests, Node).
+
 
 
 
@@ -4113,59 +4176,6 @@ function* generateSteps(text, libraries, opts = {}) {
   return res;
 }
 
-/**
- * Connections the router left open: for every net, the pads/track pieces that are not connected
- * by tracks or jumpers, joined by the shortest airwires. [{net, a:[x,y], b:[x,y]}]
- */
-function missingAirwires(design, placements, routing) {
-  if (!routing || !routing.failed.length) return [];
-  const out = [];
-  for (const net of design.resolved.nets.filter((x) => routing.failed.includes(x.name))) {
-    const pads = [];
-    for (const c of net.conns) {
-      if (!c.part.pkg || !placements[c.part.name]) continue;
-      const con = c.part.device.connects.find((x) => x.gate === c.gate && x.pin === c.pin);
-      for (const pad of con ? con.pads : []) pads.push(padWorld(c.part, pad, placements[c.part.name]));
-    }
-    const segs = [...routing.wires, ...routing.jumpers].filter((w) => w.net === net.name);
-    // union-find over pads (0..P-1) and segments (P..)
-    const parent = [...Array(pads.length + segs.length).keys()];
-    const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
-    const join = (a, b) => {
-      parent[find(a)] = find(b);
-    };
-    const onSeg = ([px, py], w) => {
-      const [ax, ay] = w.a;
-      const [bx, by] = w.b;
-      const dx = bx - ax;
-      const dy = by - ay;
-      const L = dx * dx + dy * dy;
-      const t = L ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L)) : 0;
-      return Math.hypot(px - ax - t * dx, py - ay - t * dy) < 0.02;
-    };
-    segs.forEach((w, i) => {
-      pads.forEach((p, k) => {
-        if (onSeg(p, w)) join(k, pads.length + i);
-      });
-      segs.forEach((v, j) => {
-        if (j !== i && (onSeg(w.a, v) || onSeg(w.b, v))) join(pads.length + i, pads.length + j);
-      });
-    });
-    // Kruskal over pad pairs of different components
-    const edges = [];
-    for (let i = 0; i < pads.length; i++) {
-      for (let j = i + 1; j < pads.length; j++) edges.push([Math.hypot(pads[i][0] - pads[j][0], pads[i][1] - pads[j][1]), i, j]);
-    }
-    edges.sort((a, b) => a[0] - b[0]);
-    for (const [, i, j] of edges) {
-      if (find(i) === find(j)) continue;
-      join(i, j);
-      out.push({ net: net.name, a: pads[i], b: pads[j] });
-    }
-  }
-  return out;
-}
-
 function generate(text, libraries, opts = {}) {
   const it = generateSteps(text, libraries, opts);
   for (;;) {
@@ -4174,13 +4184,14 @@ function generate(text, libraries, opts = {}) {
   }
 }
 
-return { fileBaseName, generateSteps, missingAirwires, generate };
+
+return { fileBaseName, generateSteps, generate, missingAirwires };
 })();
 // ---- src/render.js
-const __m16 = (() => {
+const __m17 = (() => {
 const { parseXml, kid, kids, path, textOf } = __m0;
 const { arcPoints, parseRot, xform } = __m1;
-const { textWidth, EM_PER_SIZE, CAP } = __m11;
+const { textWidth, EM_PER_SIZE, CAP } = __m12;
 // Drawing model of a .brd / .sch (EAGLE XML) as simple primitives in mm, shared by the on-screen
 // previews (SVG) and the printed PDFs. Everything is read back from the generated files, so the
 // printouts show exactly what Fusion will open.
@@ -4584,12 +4595,12 @@ function sceneBounds(scene, layers) {
 return { boardScene, schematicScene, layoutText, sceneBounds };
 })();
 // ---- src/preview.js
-const __m17 = (() => {
+const __m18 = (() => {
 const { kids } = __m0;
 const { BBox, arcPoints, parseRot, xform } = __m1;
 const { padWorld } = __m4;
-const { boardScene, schematicScene, layoutText, sceneBounds } = __m16;
-const { EM_PER_SIZE } = __m11;
+const { boardScene, schematicScene, layoutText, sceneBounds } = __m17;
+const { EM_PER_SIZE } = __m12;
 // SVG previews of the generated board (placement + airwires) and schematic.
 
 
@@ -4817,7 +4828,7 @@ function schematicFileSvg(schText) {
 return { boardSvg, schematicSvg, routedBoardSvg, schematicFileSvg };
 })();
 // ---- src/zip.js
-const __m18 = (() => {
+const __m19 = (() => {
 
 // Minimal ZIP writer. Entries are stored uncompressed, or copied as they are from another archive
 // (raw: { method, crc, size, data } with already compressed data) – used to rebuild a .f3z.
@@ -4901,7 +4912,7 @@ function makeZip(files, date = new Date()) {
 return { crc32, makeZip };
 })();
 // ---- src/ai.js
-const __m19 = (() => {
+const __m20 = (() => {
 const { buildCatalog } = __m2;
 const { SCHOOL_RULES } = __m3;
 // "AI návrh": turning an assignment (PDF / picture of the schematic) into the circuit description,
@@ -5039,7 +5050,7 @@ async function askClaude({ apiKey, prompt, file, signal }) {
 return { MODEL, FORMAT_HELP, catalogText, buildPrompt, extractDescription, askClaude };
 })();
 // ---- src/store.js
-const __m20 = (() => {
+const __m21 = (() => {
 
 // Persistence in the browser: uploaded libraries in IndexedDB (they can be large),
 // the description and settings in localStorage. Nothing leaves the computer.
@@ -5134,7 +5145,7 @@ function setSetting(key, value) {
 return { listStoredLibs, putTemplate, getTemplate, putStoredLib, deleteStoredLib, getSetting, setSetting };
 })();
 // ---- src/examples.js
-const __m21 = (() => {
+const __m22 = (() => {
 
 // GENERATED by tools/build.mjs from examples/ – do not edit.
 const EXAMPLE_TEXT = "# Ukázka se školními knihovnami z library.io (PaJa, GM99, gme_diody, Kondenzátory)\n# Zapojení = kontrolní práce \"KP 1/2\" (tři LED, zenerky, BC547/BC640)\ntitle KP 1_2 semafor\nauthor Tomáš Řezanina\nboard 45x55\nrules school\n\npart K1 ARK500/2 at=22.86,5.08,R180 lib=#PaJa_92      # svorkovnice u spodní hrany\npart C1 ELEKTROLITICKY:RM2,5-5 1M lib=#Kondenzatory\npart T1 BC547B BC547 lib=#_GM99\npart T2 BC547B BC547 lib=#_GM99\npart T3 BC640 lib=#PaJa_10\npart D1 1N4007 lib=#PaJa_10\npart D2 1N4007 lib=#PaJa_10\npart D3 1N4007 lib=#PaJa_10\npart D4 1N4007 lib=#PaJa_10\npart D5 1N5819 lib=gme_diody\npart D6 D-ZENEROVA:_1,3W_BZX85V BZX85/10V lib=#PaJa_22\npart D7 D-ZENEROVA:_1,3W_BZX85V BZX85/12V lib=#PaJa_22\npart R1 R:_10 3K3 lib=#PaJa_16\npart R2 R:_10 100K lib=#PaJa_16\npart R3 R:_10 2K2 lib=#PaJa_16\npart R4 R:_10 2K2 lib=#PaJa_16\npart R5 R:_10 2K2 lib=#PaJa_16\npart R6 R:_10 2K2 lib=#PaJa_16\npart R7 R:_10 2K2 lib=#PaJa_16\npart R8 R:_10 2K2 lib=#PaJa_16\npart LED1 LED_5 RED at=10.16,49.53 lib=#PaJa_10      # pozice LED dané zadáním (kóty 10 / 13 / 13)\npart LED2 LED_5 YELLOW at=22.86,49.53 lib=#PaJa_10\npart LED3 LED_5 GREEN at=35.56,49.53 lib=#PaJa_10\n\nnet +U: K1.K2 C1.+ LED1.A LED2.A T3.E D2.A R8.2\nnet GND: K1.K1 C1.- T1.E T2.E R5.1 LED3.K D7.A\nnet N4: R1.2 LED1.K\nnet N5: T1.C R1.1\nnet N6: R3.2 LED2.K D1.K\nnet N7: R3.1 T2.C R2.2\nnet N8: R2.1 T1.B\nnet N9: T2.B R4.1\nnet N10: R4.2 R5.2 D6.A\nnet N1: D2.K D3.A\nnet N11: D3.K D6.K\nnet N12: R6.1 LED3.A\nnet N13: T3.C R6.2 D1.A\nnet N14: D7.K D5.C\nnet N15: D5.A D4.K\nnet N16: D4.A R8.1 R7.2\nnet N17: R7.1 T3.B\n";
@@ -5142,7 +5153,7 @@ const EXAMPLE_TEXT = "# Ukázka se školními knihovnami z library.io (PaJa, GM9
 return { EXAMPLE_TEXT };
 })();
 // ---- src/unzip.js
-const __m22 = (() => {
+const __m23 = (() => {
 
 // Minimal ZIP reader (stored + deflate) for Fusion archives (.f3z, and the .fsch/.fbrd inside).
 // Deflate uses the platform DecompressionStream("deflate-raw") (browsers and Node >= 18).
@@ -5229,9 +5240,9 @@ async function fusionArchiveXml(bytes, depth = 0) {
 return { ZipError, zipEntries, zipRaw, zipRead, fusionArchiveXml };
 })();
 // ---- src/pdf.js
-const __m23 = (() => {
-const { boardScene, schematicScene, layoutText, sceneBounds } = __m16;
-const { EM_PER_SIZE } = __m11;
+const __m24 = (() => {
+const { boardScene, schematicScene, layoutText, sceneBounds } = __m17;
+const { EM_PER_SIZE } = __m12;
 // The three PDFs the school wants handed in, drawn from the generated .sch/.brd files:
 //   Schéma.pdf       A4 landscape, fitted to the page, black
 //   Plošný spoj.pdf  A4 portrait, 1:1, mirrored (for transfer onto the copper), black, solid:
@@ -5540,9 +5551,9 @@ const PDF_NAMES = { schema: "Schéma.pdf", copper: "Plošný spoj.pdf", assembly
 return { copperPdf, assemblyPdf, schematicPdf, PDF_NAMES };
 })();
 // ---- src/f3z.js
-const __m24 = (() => {
-const { zipEntries, zipRaw, zipRead, ZipError } = __m22;
-const { makeZip, crc32 } = __m18;
+const __m25 = (() => {
+const { zipEntries, zipRaw, zipRead, ZipError } = __m23;
+const { makeZip, crc32 } = __m19;
 // Fusion project archive (.f3z) output.
 //
 // A .f3z exported from Fusion Electronics is a ZIP with the electronics design (.fprj), the
@@ -5653,7 +5664,7 @@ async function buildF3z(templateBytes, { sch, brd, title }) {
 return { inspectF3z, buildF3z };
 })();
 // ---- src/fromsch.js
-const __m25 = (() => {
+const __m26 = (() => {
 const { parseXml, kid, kids, path } = __m0;
 // "I have my own schematic": read parts and nets from a schematic drawn in Fusion (.sch, or the
 // .sch inside a .f3z) and turn them into the circuit description. The board, the PDFs and the
@@ -5721,7 +5732,7 @@ function schematicToDesign(schText, fileName, opts = {}) {
 return { hasDrawnSchematic, schematicToDesign };
 })();
 // ---- src/libraryio.js
-const __m26 = (() => {
+const __m27 = (() => {
 
 // library.io (Autodesk's library cloud for Fusion Electronics / EAGLE): download ALL libraries of
 // a managed folder ("hub") as one .zip of .lbr files, which DPS Studio then loads in one drop.
@@ -5815,20 +5826,20 @@ function libraryIoBookmarklet() {
 return { libraryIoDownloadAll, libraryIoBookmarklet };
 })();
 // ---- src/app.js
-const __m27 = (() => {
+const __m28 = (() => {
 const { loadLibraryFile, buildCatalog, searchCatalog } = __m2;
 const { parseDesign, nextPartName, SCHOOL_RULES } = __m3;
-const { generateSteps } = __m15;
-const { routedBoardSvg, schematicFileSvg } = __m17;
-const { makeZip } = __m18;
-const { buildPrompt, askClaude, extractDescription, MODEL } = __m19;
-const { listStoredLibs, putStoredLib, deleteStoredLib, getSetting, setSetting, putTemplate, getTemplate } = __m20;
-const { EXAMPLE_TEXT } = __m21;
-const { fusionArchiveXml } = __m22;
-const { copperPdf, assemblyPdf, schematicPdf, PDF_NAMES } = __m23;
-const { buildF3z, inspectF3z } = __m24;
-const { hasDrawnSchematic, schematicToDesign } = __m25;
-const { libraryIoBookmarklet } = __m26;
+const { generateSteps } = __m16;
+const { routedBoardSvg, schematicFileSvg } = __m18;
+const { makeZip } = __m19;
+const { buildPrompt, askClaude, extractDescription, MODEL } = __m20;
+const { listStoredLibs, putStoredLib, deleteStoredLib, getSetting, setSetting, putTemplate, getTemplate } = __m21;
+const { EXAMPLE_TEXT } = __m22;
+const { fusionArchiveXml } = __m23;
+const { copperPdf, assemblyPdf, schematicPdf, PDF_NAMES } = __m24;
+const { buildF3z, inspectF3z } = __m25;
+const { hasDrawnSchematic, schematicToDesign } = __m26;
+const { libraryIoBookmarklet } = __m27;
 // DPS Studio – browser UI.
 
 
