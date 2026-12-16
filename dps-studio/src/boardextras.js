@@ -1,5 +1,5 @@
 // Things the school wants on the board drawing besides parts and tracks:
-//  * the author's "Prijmeni_TRIDA" text (layer 20, prints on both the copper and the assembly PDF)
+//  * the author text, e.g. "Tomáš Řezanina" (layer 20, prints on both the copper and the assembly PDF)
 //  * dimensions (layer 20): board size, and positions of parts whose position is given (at=)
 
 import { BBox } from "./geometry.js";

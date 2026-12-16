@@ -3463,7 +3463,7 @@ const __m12 = (() => {
 const { BBox } = __m1;
 const { textWidth } = __m11;
 // Things the school wants on the board drawing besides parts and tracks:
-//  * the author's "Prijmeni_TRIDA" text (layer 20, prints on both the copper and the assembly PDF)
+//  * the author text, e.g. "Tomáš Řezanina" (layer 20, prints on both the copper and the assembly PDF)
 //  * dimensions (layer 20): board size, and positions of parts whose position is given (at=)
 
 
@@ -3617,7 +3617,10 @@ function evaluatePlacement(design, pl, opts = {}) {
     dropMs: opts.quick ? 150 : 400,
   };
   const ro2 = design.routeOpts || {};
-  ro.jumpers = ro2.jumpers !== false;
+  // Bottom only: the quick passes of the search still may use (dear) jumpers – how many it needs is
+  // a much smoother guide towards a Bottom-only layout than the count of failed connections; the
+  // final pass then routes without any (generate.js)
+  ro.jumpers = ro2.jumpers !== false || !!opts.quick;
   const holes = (ro2.holes || []).map((h) => ({ k: "rr", cx: h.x, cy: h.y, hx: h.d / 2, hy: h.d / 2, r: h.d / 2 }));
   let routing = routeDesign(design, pl, design.rules, { ...ro, obstacles: holes });
   let author = placeAuthor(design, pl, 1.0, routing, design.keepouts);
@@ -3729,7 +3732,8 @@ function* improvePlacement(design, startPl, opts = {}) {
     const res = evaluatePlacement(design, pl, { seed: step, iterations: opts.iterations ?? 10, quick: true });
     sinceBest++;
     // accept equal-or-better, and slightly worse now and then (plateaus are common)
-    const T = 60 * (1 - progress());
+    const T0 = opts.T0 ?? 60;
+    const T = T0 * Math.pow(0.05, progress());
     if (res.cost <= cur.cost || rand() < Math.exp((cur.cost - res.cost) / Math.max(T, 1e-3))) {
       cur = res;
       hot = trouble(cur);
@@ -3977,27 +3981,40 @@ function* generateSteps(text, libraries, opts = {}) {
     const evals = [];
     for (const [i, pl] of cands.entries()) {
       yield `Zkouším rozmístění ${i + 1}/${cands.length}…`;
-      evals.push(evaluatePlacement(design, pl, { seed: seed + i }));
+      evals.push(evaluatePlacement(design, pl, { seed: seed + i, quick: true }));
     }
     evals.sort((a, b) => a.cost - b.cost);
-    best = evals[0];
     const perfect = (r) => r.routing.unrouted === 0 && r.routing.jumpers.length === 0;
-    if (!perfect(best) && !allFixed && Date.now() < deadline && !opts.shouldStop?.()) {
-      const it = improvePlacement(design, best.pl, { start: best, seed, timeMs: Math.max(0, deadline - Date.now()), attempts, iterations: 8, shouldStop: opts.shouldStop });
+    // the routed result that counts: Bottom only = routed again without any jumper
+    const final = (r, k) => {
+      const fin = evaluatePlacement(design, r.pl, { tries: 4, iterations: 24, timeMs: 2500, seed: seed + 7 + k });
+      return fin.cost < r.cost || !design.routeOpts.jumpers ? fin : r;
+    };
+    // a few independent searches from different starting placements (the search gets stuck in
+    // local optima; several shorter runs beat one long one), each with its share of the budget
+    const rounds = allFixed ? 0 : Math.max(1, Math.min(4, attempts ? Math.floor(attempts / 40) : 3));
+    let done = 0;
+    for (let k = 0; k < rounds && !(best && perfect(best)); k++) {
+      if (Date.now() >= deadline || opts.shouldStop?.()) break;
+      const start = k < evals.length ? evals[k] : best;
+      const share = attempts ? Math.ceil((attempts - done) / (rounds - k)) : 0;
+      const it = improvePlacement(design, start.pl, { start, seed: seed + 101 * k, timeMs: Math.max(0, (deadline - Date.now()) / (rounds - k)), attempts: share, iterations: 6, shouldStop: opts.shouldStop });
+      let got = start;
       for (;;) {
-        const s = it.next();
-        if (s.done) {
-          best = s.value;
+        const st = it.next();
+        if (st.done) {
+          got = st.value;
           break;
         }
-        const r = s.value.best.routing;
-        yield `Ladím rozmístění (pokus ${s.value.step}${attempts ? `/${attempts}` : ""}): ${r.unrouted ? `nepropojeno ${r.unrouted}, ` : "vše propojeno, "}propojek ${r.jumpers.length}`;
+        const r = st.value.best.routing;
+        yield `Ladím rozmístění (běh ${k + 1}/${rounds}, pokus ${done + st.value.step}${attempts ? `/${attempts}` : ""}): ${r.unrouted ? `nepropojeno ${r.unrouted}, ` : "vše propojeno, "}propojek ${r.jumpers.length}`;
       }
+      done += share;
+      yield "Dolaďuji spoje…";
+      const fin = final(got, k);
+      if (!best || fin.cost < best.cost) best = fin;
     }
-    // final, more thorough routing of the winner (kept only if it is better)
-    yield "Dolaďuji spoje…";
-    const fin = evaluatePlacement(design, best.pl, { tries: 4, iterations: 24, timeMs: 2500, seed: seed + 7 });
-    if (fin.cost < best.cost) best = fin;
+    if (!best) best = final(evals[0], 0);
   } else {
     best = { pl: greedy, author: placeAuthor(design, greedy), routing: null };
   }
@@ -5061,7 +5078,7 @@ return { listStoredLibs, putTemplate, getTemplate, putStoredLib, deleteStoredLib
 const __m21 = (() => {
 
 // GENERATED by tools/build.mjs from examples/ – do not edit.
-const EXAMPLE_TEXT = "# Ukázka se školními knihovnami z library.io (PaJa, GM99, gme_diody, Kondenzátory)\n# Zapojení = kontrolní práce \"KP 1/2\" (tři LED, zenerky, BC547/BC640)\ntitle KP 1_2 semafor\nauthor Prijmeni_TRIDA\nboard 45x55\nrules school\n\npart K1 ARK500/2 at=22.86,5.08,R180 lib=#PaJa_92      # svorkovnice u spodní hrany\npart C1 ELEKTROLITICKY:RM2,5-5 1M lib=#Kondenzatory\npart T1 BC547B BC547 lib=#_GM99\npart T2 BC547B BC547 lib=#_GM99\npart T3 BC640 lib=#PaJa_10\npart D1 1N4007 lib=#PaJa_10\npart D2 1N4007 lib=#PaJa_10\npart D3 1N4007 lib=#PaJa_10\npart D4 1N4007 lib=#PaJa_10\npart D5 1N5819 lib=gme_diody\npart D6 D-ZENEROVA:_1,3W_BZX85V BZX85/10V lib=#PaJa_22\npart D7 D-ZENEROVA:_1,3W_BZX85V BZX85/12V lib=#PaJa_22\npart R1 R:_10 3K3 lib=#PaJa_16\npart R2 R:_10 100K lib=#PaJa_16\npart R3 R:_10 2K2 lib=#PaJa_16\npart R4 R:_10 2K2 lib=#PaJa_16\npart R5 R:_10 2K2 lib=#PaJa_16\npart R6 R:_10 2K2 lib=#PaJa_16\npart R7 R:_10 2K2 lib=#PaJa_16\npart R8 R:_10 2K2 lib=#PaJa_16\npart LED1 LED_5 RED at=10.16,49.53 lib=#PaJa_10      # pozice LED dané zadáním (kóty 10 / 13 / 13)\npart LED2 LED_5 YELLOW at=22.86,49.53 lib=#PaJa_10\npart LED3 LED_5 GREEN at=35.56,49.53 lib=#PaJa_10\n\nnet +U: K1.K2 C1.+ LED1.A LED2.A T3.E D2.A R8.2\nnet GND: K1.K1 C1.- T1.E T2.E R5.1 LED3.K D7.A\nnet N4: R1.2 LED1.K\nnet N5: T1.C R1.1\nnet N6: R3.2 LED2.K D1.K\nnet N7: R3.1 T2.C R2.2\nnet N8: R2.1 T1.B\nnet N9: T2.B R4.1\nnet N10: R4.2 R5.2 D6.A\nnet N1: D2.K D3.A\nnet N11: D3.K D6.K\nnet N12: R6.1 LED3.A\nnet N13: T3.C R6.2 D1.A\nnet N14: D7.K D5.C\nnet N15: D5.A D4.K\nnet N16: D4.A R8.1 R7.2\nnet N17: R7.1 T3.B\n";
+const EXAMPLE_TEXT = "# Ukázka se školními knihovnami z library.io (PaJa, GM99, gme_diody, Kondenzátory)\n# Zapojení = kontrolní práce \"KP 1/2\" (tři LED, zenerky, BC547/BC640)\ntitle KP 1_2 semafor\nauthor Tomáš Řezanina\nboard 45x55\nrules school\n\npart K1 ARK500/2 at=22.86,5.08,R180 lib=#PaJa_92      # svorkovnice u spodní hrany\npart C1 ELEKTROLITICKY:RM2,5-5 1M lib=#Kondenzatory\npart T1 BC547B BC547 lib=#_GM99\npart T2 BC547B BC547 lib=#_GM99\npart T3 BC640 lib=#PaJa_10\npart D1 1N4007 lib=#PaJa_10\npart D2 1N4007 lib=#PaJa_10\npart D3 1N4007 lib=#PaJa_10\npart D4 1N4007 lib=#PaJa_10\npart D5 1N5819 lib=gme_diody\npart D6 D-ZENEROVA:_1,3W_BZX85V BZX85/10V lib=#PaJa_22\npart D7 D-ZENEROVA:_1,3W_BZX85V BZX85/12V lib=#PaJa_22\npart R1 R:_10 3K3 lib=#PaJa_16\npart R2 R:_10 100K lib=#PaJa_16\npart R3 R:_10 2K2 lib=#PaJa_16\npart R4 R:_10 2K2 lib=#PaJa_16\npart R5 R:_10 2K2 lib=#PaJa_16\npart R6 R:_10 2K2 lib=#PaJa_16\npart R7 R:_10 2K2 lib=#PaJa_16\npart R8 R:_10 2K2 lib=#PaJa_16\npart LED1 LED_5 RED at=10.16,49.53 lib=#PaJa_10      # pozice LED dané zadáním (kóty 10 / 13 / 13)\npart LED2 LED_5 YELLOW at=22.86,49.53 lib=#PaJa_10\npart LED3 LED_5 GREEN at=35.56,49.53 lib=#PaJa_10\n\nnet +U: K1.K2 C1.+ LED1.A LED2.A T3.E D2.A R8.2\nnet GND: K1.K1 C1.- T1.E T2.E R5.1 LED3.K D7.A\nnet N4: R1.2 LED1.K\nnet N5: T1.C R1.1\nnet N6: R3.2 LED2.K D1.K\nnet N7: R3.1 T2.C R2.2\nnet N8: R2.1 T1.B\nnet N9: T2.B R4.1\nnet N10: R4.2 R5.2 D6.A\nnet N1: D2.K D3.A\nnet N11: D3.K D6.K\nnet N12: R6.1 LED3.A\nnet N13: T3.C R6.2 D1.A\nnet N14: D7.K D5.C\nnet N15: D5.A D4.K\nnet N16: D4.A R8.1 R7.2\nnet N17: R7.1 T3.B\n";
 
 return { EXAMPLE_TEXT };
 })();

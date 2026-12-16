@@ -36,7 +36,10 @@ export function evaluatePlacement(design, pl, opts = {}) {
     dropMs: opts.quick ? 150 : 400,
   };
   const ro2 = design.routeOpts || {};
-  ro.jumpers = ro2.jumpers !== false;
+  // Bottom only: the quick passes of the search still may use (dear) jumpers – how many it needs is
+  // a much smoother guide towards a Bottom-only layout than the count of failed connections; the
+  // final pass then routes without any (generate.js)
+  ro.jumpers = ro2.jumpers !== false || !!opts.quick;
   const holes = (ro2.holes || []).map((h) => ({ k: "rr", cx: h.x, cy: h.y, hx: h.d / 2, hy: h.d / 2, r: h.d / 2 }));
   let routing = routeDesign(design, pl, design.rules, { ...ro, obstacles: holes });
   let author = placeAuthor(design, pl, 1.0, routing, design.keepouts);
@@ -148,7 +151,8 @@ export function* improvePlacement(design, startPl, opts = {}) {
     const res = evaluatePlacement(design, pl, { seed: step, iterations: opts.iterations ?? 10, quick: true });
     sinceBest++;
     // accept equal-or-better, and slightly worse now and then (plateaus are common)
-    const T = 60 * (1 - progress());
+    const T0 = opts.T0 ?? 60;
+    const T = T0 * Math.pow(0.05, progress());
     if (res.cost <= cur.cost || rand() < Math.exp((cur.cost - res.cost) / Math.max(T, 1e-3))) {
       cur = res;
       hot = trouble(cur);
