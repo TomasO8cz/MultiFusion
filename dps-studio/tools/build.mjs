@@ -6,7 +6,7 @@
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { deflateSync } from "node:zlib";
+import { deflateSync, deflateRawSync } from "node:zlib";
 import { dirname, join, resolve, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -98,6 +98,13 @@ function build() {
     const pack = { source: arg("--source") || (arg("--libs") ? "vestavěné" : "library.io"), zip: readFileSync(resolve(libs)).toString("base64") };
     html = html.replace(/<script>\n/, () => `<script>window.DPS_BUNDLED_LIBS = ${JSON.stringify(pack)};</script>\n<script>\n`);
     if (!html.includes("DPS_BUNDLED_LIBS = ")) throw new Error("could not embed --libs");
+  }
+  // Blender-made 3D models of the footprints (models/pack.glb), deflated + base64, inflated in the browser
+  const packFile = join(ROOT, "models/pack.glb");
+  if (!process.argv.includes("--no-models") && existsSync(packFile)) {
+    const glb = deflateRawSync(readFileSync(packFile), { level: 9 }).toString("base64");
+    html = html.replace(/<script>\n/, () => `<script>window.DPS_MODEL_PACK = ${JSON.stringify({ glb })};</script>\n<script>\n`);
+    if (!html.includes("DPS_MODEL_PACK = ")) throw new Error("could not embed 3D models");
   }
   const out = arg("--out") ? resolve(arg("--out")) : join(ROOT, "dist/dps-studio.html");
   mkdirSync(dirname(out), { recursive: true });

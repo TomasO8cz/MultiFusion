@@ -6,6 +6,8 @@
 
 import { padWorld } from "./placer.js";
 import { parseRot, xform } from "./geometry.js";
+import { modelKeyFor } from "./pkgmodel.js";
+import { ensureModelPack, packModel } from "./modelpack.js";
 
 const T = 1.6; // board thickness, mm
 
@@ -32,6 +34,16 @@ const COLORS = { ic: "#222428", to92: "#26282c", to220: "#2b2d31", electrolytic:
 /** Faces of a part in world coordinates: [{pts:[[x,y,z]…], color, shade?}] */
 export function partFaces(part, pl, boardColor) {
   const faces = [];
+  // Blender-made model of exactly this footprint (leads end at the library's pads)
+  const spec = part.pkg ? modelKeyFor(part.pkg, part.pkg.name || part.ds?.name || "", part.ds?.prefix || part.name || "") : null;
+  const m = spec && packModel(spec.key);
+  if (m) {
+    for (const t of m.tris) {
+      if (t.p[0][2] < 0 && t.p[1][2] < 0 && t.p[2][2] < 0) continue; // below the board (lead ends) is never seen from above
+      faces.push({ pts: t.p.map(([x, y, z]) => { const [wx, wy] = xform(x, y, pl.rot, pl.x, pl.y); return [wx, wy, T + Math.max(z, -0.4)]; }), color: t.color });
+    }
+    return faces;
+  }
   const r = parseRot(pl.rot);
   const bb = part.pkg.bbox.transformed(pl.rot, pl.x, pl.y);
   const kind = modelKind(part);
@@ -148,7 +160,9 @@ function shade(hex, k) {
 
 /** Interactive viewer on a canvas. Returns {draw, destroy}. */
 export function mount3d(canvas, result, colors = {}) {
-  const faces = sceneFaces(result, colors);
+  let faces = sceneFaces(result, colors);
+  let dead = false;
+  ensureModelPack().then((p) => { if (p && !dead) { faces = sceneFaces(result, colors); draw(); } });
   const { w, h } = result.design.board;
   const st = { yaw: -0.5, pitch: 0.9, zoom: 1 };
   const ctx = canvas.getContext("2d");
@@ -172,7 +186,10 @@ export function mount3d(canvas, result, colors = {}) {
       const p = f.pts.map(proj);
       let area = 0;
       for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; area += a[0] * b[1] - b[0] * a[1]; }
-      const depth = p.reduce((s, q) => s + q[2], 0) / p.length;
+      let depth = p.reduce((s, q) => s + q[2], 0) / p.length;
+      // the board and its tracks are always behind the parts standing on them (a big slab face would else
+      // be sorted in front of parts near its front edge)
+      if (f.board) depth -= 1e9; else if (f.track) depth -= 5e8;
       // face normal in world space for light
       const [a, b, c] = f.pts;
       const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
@@ -198,6 +215,6 @@ export function mount3d(canvas, result, colors = {}) {
   canvas.addEventListener("pointerdown", down); canvas.addEventListener("pointermove", move);
   canvas.addEventListener("pointerup", up); canvas.addEventListener("wheel", wheel, { passive: false });
   draw();
-  return { draw, destroy() { canvas.removeEventListener("pointerdown", down); canvas.removeEventListener("pointermove", move); canvas.removeEventListener("pointerup", up); canvas.removeEventListener("wheel", wheel); } };
+  return { draw, destroy() { dead = true; canvas.removeEventListener("pointerdown", down); canvas.removeEventListener("pointermove", move); canvas.removeEventListener("pointerup", up); canvas.removeEventListener("wheel", wheel); } };
 }
 export { xform };

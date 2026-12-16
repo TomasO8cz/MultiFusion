@@ -95,3 +95,15 @@ Struktura: `src/xml.js` (parser), `library.js` (knihovny), `design.js` (zapojen�
 Omezení: automatické rozmístění + propojení nemusí propojit všechno (zbytek zůstane vzdušně a dotáhne
 se ve Fusionu); popisky součástek jsou na výchozích místech z knihovny; `.f3z` výstup zatím nebyl
 ověřený v reálném Fusionu (záložně `.sch` + `.brd`).
+
+## 3D modely součástek (Blender)
+
+Modely se generují **při buildu** parametrickým skriptem (`tools/blender/gen_models.py`, headless Blender):
+`node tools/gen-models.mjs --blender /cesta/k/blender` projde knihovny (`examples/library_io_knihovny.zip`),
+pro každé unikátní pouzdro (pozice a velikosti padů + obrys ze silkscreenu + prefix součástky) vytvoří model
+(TO-92, TO-220/126/…, plechovky TO-3/39/18, DIL/SIL, SO/SOT/DPAK, SMD R/C/MELF/diody, axiální R a diody,
+elektrolyty, LED, svorky, lišty, obecný kvádr) a uloží je do `models/pack.glb` (běžný GLB, osa Y nahoru).
+Vývody modelu končí přesně v padech z knihovny; `node tools/verify-models.mjs` to kontroluje pro všechny pady.
+`tools/build.mjs` pack vloží do `dist/dps-studio.html` (deflate+base64), takže aplikace běží offline a bez Blenderu.
+Součástky z cizích knihoven, které v packu nejsou, dostanou původní jednoduchý model (fallback v `src/board3d.js`).
+Srovnání s původním 3D: `docs/3d-srovnani.png`, katalog: `docs/3d-katalog.png`.
