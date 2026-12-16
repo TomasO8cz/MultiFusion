@@ -2,7 +2,14 @@
 <html lang="cs">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1220">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="DPS Studio">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>DPS Studio – návrhy DPS pro Fusion z tvých knihoven</title>
 <style>
 :root {
@@ -205,6 +212,71 @@ table.holes { border-collapse: collapse; width: 100%; font-size: 13px; margin-bo
 table.holes td, table.holes th { border-bottom: 1px solid var(--line); padding: 3px 6px; text-align: left; }
 .dlg input[type="number"] { width: 78px; }
 .audit-out { max-height: 220px; overflow: auto; background: #f5f7fb; border-radius: 10px; padding: 10px; font-size: 12px; white-space: pre-wrap; }
+
+/* ---- pan / zoom views ---- */
+.tab-body.pz { position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.tab-body.pz .view svg { max-width: none; will-change: transform; }
+.tab-body.pz #sch-view svg { min-width: 0; }
+.pz-ctl { position: absolute; right: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 6px; z-index: 2; }
+.pz-ctl button { width: 40px; height: 40px; padding: 0; font-size: 20px; line-height: 1; border-radius: 12px; background: rgba(255,255,255,.92); box-shadow: 0 2px 8px rgba(16,24,40,.25); }
+#bottom-nav { display: none; }
+
+/* ---- phone (≤ 760 px): one pane at a time + bottom bar ---- */
+@media (max-width: 760px) {
+  html, body { height: 100dvh; overflow: hidden; }
+  body { font-size: 15px; }
+  .top { padding: 8px 12px; padding-top: max(8px, env(safe-area-inset-top)); }
+  .brand p { display: none; }
+  .brand h1 { font-size: 16px; }
+  .logo { font-size: 22px; }
+  .top-actions { gap: 6px; }
+  .top-actions button { padding: 8px 10px; min-height: 40px; font-size: 13px; }
+  .layout { display: block; padding: 8px; overflow: hidden; position: relative; }
+  .col { display: none; height: 100%; }
+  .layout[data-pane="left"] .col-left,
+  .layout[data-pane="mid"] .col-mid,
+  .layout[data-pane="right"] .col-right { display: flex; }
+  .card { border-radius: 14px; padding: 10px; }
+  .col-left { overflow: auto; }
+  .col-left .card.grow { flex: none; min-height: 300px; }
+  .results { max-height: none; overflow: visible; }
+  .lib-list { max-height: 140px; }
+  button, input[type="number"], input[type="search"], input[type="text"], input[type="password"], select, textarea { font-size: 16px; } /* no iOS zoom on focus */
+  button { min-height: 40px; }
+  input[type="number"], input[type="text"], input[type="search"], select { min-height: 38px; }
+  .results .pk button { min-height: 34px; padding: 4px 10px; }
+  .settings { gap: 8px 12px; }
+  .settings input[type="number"] { width: 64px; }
+  #editor { min-height: 0; font-size: 14px; }
+  .col-mid .card { overflow: auto; }
+  #btn-generate { min-height: 44px; padding: 8px 18px; }
+  .messages { max-height: 120px; }
+  .tabs { overflow-x: auto; flex: none; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button { white-space: nowrap; min-height: 40px; }
+  .downloads { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; flex: none; }
+  .downloads button { white-space: nowrap; flex: none; }
+  .downloads .more { flex: none; }
+  .print-opts { flex: none; }
+  .stats { margin-left: 0; width: 100%; }
+  .col-right .tab-body { min-height: 260px; }
+  .col-right .tab-body[data-body="ai"], .col-right .tab-body[data-body="help"], .col-right .tab-body[data-body="bom"], .col-right .tab-body[data-body="b3d"] { overflow: auto; }
+  canvas.b3d { height: 60vh; }
+  .dlg { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; margin: 0; }
+  .dlg-body { max-height: 100dvh; min-height: 100dvh; padding: 14px 14px calc(24px + env(safe-area-inset-bottom)); }
+  .colors { grid-template-columns: 1fr 1fr; }
+  #bottom-nav {
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    background: #0b1220; border-top: 1px solid rgba(255,255,255,.12);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  #bottom-nav button {
+    border: none; border-radius: 0; background: none; color: #9fb0cf; min-height: 56px; padding: 6px 2px;
+    font-size: 11.5px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  }
+  #bottom-nav button i { font-style: normal; font-size: 20px; line-height: 1; }
+  #bottom-nav button.active { color: #fff; box-shadow: inset 0 3px 0 #6ea8ff; background: rgba(110,168,255,.12); }
+}
 </style>
 </head>
 <body>
@@ -223,9 +295,9 @@ table.holes td, table.holes th { border-bottom: 1px solid var(--line); padding: 
   </nav>
 </header>
 
-<main class="layout">
+<main class="layout" data-pane="mid">
   <!-- ======================================================= libraries + search -->
-  <aside class="col col-left">
+  <aside class="col col-left" data-col="left">
     <section class="card">
       <h2>1. Knihovny</h2>
       <label id="drop" class="drop" tabindex="0">
@@ -246,7 +318,7 @@ table.holes td, table.holes th { border-bottom: 1px solid var(--line); padding: 
   </aside>
 
   <!-- ======================================================= editor -->
-  <section class="col col-mid">
+  <section class="col col-mid" data-col="mid">
     <div class="card">
       <div class="row between">
         <h2>3. Zapojení</h2>
@@ -268,7 +340,7 @@ table.holes td, table.holes th { border-bottom: 1px solid var(--line); padding: 
   </section>
 
   <!-- ======================================================= output -->
-  <section class="col col-right">
+  <section class="col col-right" data-col="right">
     <div class="card grow">
       <div class="tabs" role="tablist">
         <button data-tab="sch" class="active">Schéma</button>
@@ -327,6 +399,14 @@ table.holes td, table.holes th { border-bottom: 1px solid var(--line); padding: 
     </div>
   </section>
 </main>
+
+<nav id="bottom-nav" aria-label="Sekce">
+  <button type="button" data-pane="left"><i>▤</i>Součástky</button>
+  <button type="button" data-pane="mid"><i>✎</i>Zapojení</button>
+  <button type="button" data-tab="sch"><i>⌁</i>Schéma</button>
+  <button type="button" data-tab="asm"><i>▦</i>Osazovák</button>
+  <button type="button" data-tab="board"><i>◫</i>DPS</button>
+</nav>
 
 <dialog id="dlg-settings" class="dlg">
   <form method="dialog" class="dlg-body">
@@ -5362,8 +5442,145 @@ function makeZip(files, date = new Date()) {
 
 return { crc32, makeZip };
 })();
-// ---- src/ai.js
+// ---- src/panzoom.js
 const __m23 = (() => {
+
+// Pinch-zoom / drag-pan / wheel-zoom for the SVG views (works for touch, pen and mouse; no dependencies).
+// The container keeps its size; its first <svg> child is transformed. Double-tap / double-click or the
+// "⤢" button restores the fit-to-width view. A re-render (new <svg>) keeps the current zoom and position.
+
+const MAX_ZOOM = 12;
+
+function attachPanZoom(box) {
+  box.classList.add("pz");
+  const t = { k: 1, x: 0, y: 0 };
+  const pts = new Map(); // pointerId -> {x,y}
+  let last = null; // previous gesture sample
+  let moved = false;
+  let lastTap = 0;
+
+  const svg = () => box.querySelector("svg");
+  const clamp = () => {
+    const w = box.clientWidth;
+    const h = box.clientHeight;
+    t.k = Math.min(MAX_ZOOM, Math.max(1, t.k));
+    t.x = Math.min(0, Math.max(w - w * t.k, t.x));
+    const s = svg();
+    const ch = s ? s.getBoundingClientRect().height / (curK || 1) : h;
+    t.y = Math.min(0, Math.max(Math.min(0, h - ch * t.k), t.y));
+  };
+  let curK = 1;
+  const apply = () => {
+    const s = svg();
+    if (!s) return;
+    clamp();
+    s.style.transformOrigin = "0 0";
+    s.style.transform = t.k === 1 && !t.x && !t.y ? "" : `translate(${t.x}px, ${t.y}px) scale(${t.k})`;
+    curK = t.k;
+  };
+  const reset = () => {
+    t.k = 1;
+    t.x = 0;
+    t.y = 0;
+    apply();
+  };
+  const zoomAt = (px, py, factor) => {
+    const k = Math.min(MAX_ZOOM, Math.max(1, t.k * factor));
+    const f = k / t.k;
+    t.x = px - (px - t.x) * f;
+    t.y = py - (py - t.y) * f;
+    t.k = k;
+    apply();
+  };
+  const local = (e) => {
+    const r = box.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const sample = () => {
+    const p = [...pts.values()];
+    if (p.length === 1) return { x: p[0].x, y: p[0].y, d: 0 };
+    return { x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2, d: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) };
+  };
+
+  box.addEventListener("pointerdown", (e) => {
+    if (e.target.closest(".pz-ctl")) return;
+    box.setPointerCapture?.(e.pointerId);
+    pts.set(e.pointerId, local(e));
+    last = sample();
+    moved = false;
+  });
+  box.addEventListener("pointermove", (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, local(e));
+    const cur = sample();
+    if (last && Math.hypot(cur.x - last.x, cur.y - last.y) + Math.abs(cur.d - last.d) > 0.5) moved = true;
+    if (last) {
+      if (pts.size >= 2 && last.d > 0) {
+        const k0 = t.k;
+        const k = Math.min(MAX_ZOOM, Math.max(1, k0 * (cur.d / last.d)));
+        const f = k / k0;
+        t.x = cur.x - (last.x - t.x) * f;
+        t.y = cur.y - (last.y - t.y) * f;
+        t.k = k;
+      } else if (pts.size === 1) {
+        t.x += cur.x - last.x;
+        t.y += cur.y - last.y;
+      }
+      apply();
+    }
+    last = cur;
+  });
+  const up = (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (pts.size === 0 && !moved && e.type === "pointerup") {
+      const now = Date.now();
+      if (now - lastTap < 320) {
+        if (t.k > 1.05) reset();
+        else zoomAt(local(e).x, local(e).y, 2.5);
+        lastTap = 0;
+      } else lastTap = now;
+    }
+    last = pts.size ? sample() : null;
+  };
+  box.addEventListener("pointerup", up);
+  box.addEventListener("pointercancel", up);
+  box.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      const p = local(e);
+      zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.0015));
+    },
+    { passive: false }
+  );
+
+  // zoom buttons (handy with a mouse, and as a fallback on touch)
+  const ctl = document.createElement("div");
+  ctl.className = "pz-ctl";
+  ctl.innerHTML = `<button type="button" data-z="in" aria-label="Přiblížit">+</button><button type="button" data-z="out" aria-label="Oddálit">−</button><button type="button" data-z="fit" aria-label="Celá deska">⤢</button>`;
+  ctl.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const cx = box.clientWidth / 2;
+    const cy = box.clientHeight / 2;
+    if (b.dataset.z === "in") zoomAt(cx, cy, 1.6);
+    else if (b.dataset.z === "out") zoomAt(cx, cy, 1 / 1.6);
+    else reset();
+  });
+  box.appendChild(ctl);
+
+  // keep the zoom when the SVG is re-rendered (colour change, regenerate)
+  new MutationObserver(() => {
+    apply();
+  }).observe(box, { childList: true, subtree: true });
+  return { reset };
+}
+
+return { attachPanZoom };
+})();
+// ---- src/ai.js
+const __m24 = (() => {
 const { buildCatalog } = __m2;
 const { SCHOOL_RULES } = __m3;
 // "AI návrh": turning an assignment (PDF / picture of the schematic) into the circuit description,
@@ -5501,7 +5718,7 @@ async function askClaude({ apiKey, prompt, file, signal }) {
 return { MODEL, FORMAT_HELP, catalogText, buildPrompt, extractDescription, askClaude };
 })();
 // ---- src/store.js
-const __m24 = (() => {
+const __m25 = (() => {
 
 // Persistence in the browser: uploaded libraries in IndexedDB (they can be large),
 // the description and settings in localStorage. Nothing leaves the computer.
@@ -5596,7 +5813,7 @@ function setSetting(key, value) {
 return { listStoredLibs, putTemplate, getTemplate, putStoredLib, deleteStoredLib, getSetting, setSetting };
 })();
 // ---- src/examples.js
-const __m25 = (() => {
+const __m26 = (() => {
 
 // GENERATED by tools/build.mjs from examples/ – do not edit.
 const EXAMPLE_TEXT = "# Ukázka: jednoduchý semafor ze tří LED, dvou zenerek a tranzistorů BC547/BC640\n# Součástky jsou ze vestavěných knihoven (PaJa, GM99, gme_diody, Kondenzátory)\ntitle Semafor\nauthor Tomáš Řezanina\nboard 45x55\nrules school\n\npart K1 ARK500/2 at=22.86,5.08,R180 lib=#PaJa_92      # svorkovnice u spodní hrany\npart C1 ELEKTROLITICKY:RM2,5-5 1M lib=#Kondenzatory\npart T1 BC547B BC547 lib=#_GM99\npart T2 BC547B BC547 lib=#_GM99\npart T3 BC640 lib=#PaJa_10\npart D1 1N4007 lib=#PaJa_10\npart D2 1N4007 lib=#PaJa_10\npart D3 1N4007 lib=#PaJa_10\npart D4 1N4007 lib=#PaJa_10\npart D5 1N5819 lib=gme_diody\npart D6 D-ZENEROVA:_1,3W_BZX85V BZX85/10V lib=#PaJa_22\npart D7 D-ZENEROVA:_1,3W_BZX85V BZX85/12V lib=#PaJa_22\npart R1 R:_10 3K3 lib=#PaJa_16\npart R2 R:_10 100K lib=#PaJa_16\npart R3 R:_10 2K2 lib=#PaJa_16\npart R4 R:_10 2K2 lib=#PaJa_16\npart R5 R:_10 2K2 lib=#PaJa_16\npart R6 R:_10 2K2 lib=#PaJa_16\npart R7 R:_10 2K2 lib=#PaJa_16\npart R8 R:_10 2K2 lib=#PaJa_16\npart LED1 LED_5 RED at=10.16,49.53 lib=#PaJa_10      # pozice LED dané zadáním (kóty 10 / 13 / 13)\npart LED2 LED_5 YELLOW at=22.86,49.53 lib=#PaJa_10\npart LED3 LED_5 GREEN at=35.56,49.53 lib=#PaJa_10\n\nnet +U: K1.K2 C1.+ LED1.A LED2.A T3.E D2.A R8.2\nnet GND: K1.K1 C1.- T1.E T2.E R5.1 LED3.K D7.A\nnet N4: R1.2 LED1.K\nnet N5: T1.C R1.1\nnet N6: R3.2 LED2.K D1.K\nnet N7: R3.1 T2.C R2.2\nnet N8: R2.1 T1.B\nnet N9: T2.B R4.1\nnet N10: R4.2 R5.2 D6.A\nnet N1: D2.K D3.A\nnet N11: D3.K D6.K\nnet N12: R6.1 LED3.A\nnet N13: T3.C R6.2 D1.A\nnet N14: D7.K D5.C\nnet N15: D5.A D4.K\nnet N16: D4.A R8.1 R7.2\nnet N17: R7.1 T3.B\n";
@@ -5604,7 +5821,7 @@ const EXAMPLE_TEXT = "# Ukázka: jednoduchý semafor ze tří LED, dvou zenerek 
 return { EXAMPLE_TEXT };
 })();
 // ---- src/unzip.js
-const __m26 = (() => {
+const __m27 = (() => {
 
 // Minimal ZIP reader (stored + deflate) for Fusion archives (.f3z, and the .fsch/.fbrd inside).
 // Deflate uses the platform DecompressionStream("deflate-raw") (browsers and Node >= 18).
@@ -5691,7 +5908,7 @@ async function fusionArchiveXml(bytes, depth = 0) {
 return { ZipError, zipEntries, zipRaw, zipRead, fusionArchiveXml };
 })();
 // ---- src/pdf.js
-const __m27 = (() => {
+const __m28 = (() => {
 const { boardScene, schematicScene, layoutText, sceneBounds } = __m17;
 const { EM_PER_SIZE } = __m12;
 // The three PDFs the school wants handed in, drawn from the generated .sch/.brd files:
@@ -6002,8 +6219,8 @@ const PDF_NAMES = { schema: "Schéma.pdf", copper: "Plošný spoj.pdf", assembly
 return { copperPdf, assemblyPdf, schematicPdf, PDF_NAMES };
 })();
 // ---- src/f3z.js
-const __m28 = (() => {
-const { zipEntries, zipRaw, zipRead, ZipError } = __m26;
+const __m29 = (() => {
+const { zipEntries, zipRaw, zipRead, ZipError } = __m27;
 const { makeZip, crc32 } = __m22;
 // Fusion project archive (.f3z) output.
 //
@@ -6115,7 +6332,7 @@ async function buildF3z(templateBytes, { sch, brd, title }) {
 return { inspectF3z, buildF3z };
 })();
 // ---- src/fromsch.js
-const __m29 = (() => {
+const __m30 = (() => {
 const { parseXml, kid, kids, path } = __m0;
 // "I have my own schematic": read parts and nets from a schematic drawn in Fusion (.sch, or the
 // .sch inside a .f3z) and turn them into the circuit description. The board, the PDFs and the
@@ -6183,7 +6400,7 @@ function schematicToDesign(schText, fileName, opts = {}) {
 return { hasDrawnSchematic, schematicToDesign };
 })();
 // ---- src/libraryio.js
-const __m30 = (() => {
+const __m31 = (() => {
 
 // library.io (Autodesk's library cloud for Fusion Electronics / EAGLE): download ALL libraries of
 // a managed folder ("hub") as one .zip of .lbr files, which DPS Studio then loads in one drop.
@@ -6277,7 +6494,7 @@ function libraryIoBookmarklet() {
 return { libraryIoDownloadAll, libraryIoBookmarklet };
 })();
 // ---- src/app.js
-const __m31 = (() => {
+const __m32 = (() => {
 const { loadLibraryFile, buildCatalog, searchCatalog } = __m2;
 const { parseDesign, nextPartName, SCHOOL_RULES } = __m3;
 const { generateSteps } = __m16;
@@ -6286,15 +6503,17 @@ const { DEFAULT_SETTINGS, normalizeSettings } = __m19;
 const { mount3d } = __m20;
 const { auditTransistors, auditSummary } = __m21;
 const { makeZip } = __m22;
-const { buildPrompt, askClaude, extractDescription, MODEL } = __m23;
-const { listStoredLibs, putStoredLib, deleteStoredLib, getSetting, setSetting, putTemplate, getTemplate } = __m24;
-const { EXAMPLE_TEXT } = __m25;
-const { fusionArchiveXml } = __m26;
-const { copperPdf, assemblyPdf, schematicPdf, PDF_NAMES } = __m27;
-const { buildF3z, inspectF3z } = __m28;
-const { hasDrawnSchematic, schematicToDesign } = __m29;
-const { libraryIoBookmarklet } = __m30;
+const { attachPanZoom } = __m23;
+const { buildPrompt, askClaude, extractDescription, MODEL } = __m24;
+const { listStoredLibs, putStoredLib, deleteStoredLib, getSetting, setSetting, putTemplate, getTemplate } = __m25;
+const { EXAMPLE_TEXT } = __m26;
+const { fusionArchiveXml } = __m27;
+const { copperPdf, assemblyPdf, schematicPdf, PDF_NAMES } = __m28;
+const { buildF3z, inspectF3z } = __m29;
+const { hasDrawnSchematic, schematicToDesign } = __m30;
+const { libraryIoBookmarklet } = __m31;
 // DPS Studio – browser UI.
+
 
 
 
@@ -6657,7 +6876,7 @@ async function generateNow() {
     const r = res.design.resolved;
     const rt = res.routing;
     const routed = rt && !rt.unrouted ? "všechny spoje propojené" : rt ? `${rt.unrouted} spojů zbývá dotáhnout` : "";
-    msgs.unshift({ cls: "ok", msg: `Hotovo za ${((Date.now() - t0) / 1000).toFixed(1)} s: ${r.parts.length} součástek, ${r.nets.length} sítí, ${routed}. Stáhni soubory vpravo.` });
+    msgs.unshift({ cls: "ok", msg: `Hotovo za ${((Date.now() - t0) / 1000).toFixed(1)} s: ${r.parts.length} součástek, ${r.nets.length} sítí, ${routed}. Soubory ke stažení jsou nad náhledem.` });
   }
   if (res.ok && res.routing?.unrouted && !state.settings.allowJumpers) {
     msgs.push({ cls: "warn", msg: `Jen v Bottom zůstalo ${res.routing.unrouted} spojů nepropojených. Zkus víc pokusů nebo v Nastavení povol drátové propojky v Top.` });
@@ -6900,13 +7119,39 @@ net GND: X1.2 IO1.GND</pre>
 <p>Výchozí pravidla: spoje a mezery 40 mil, jen vrstva Bottom, propojky (když je povolíš) rovné ve vrstvě Top a nikdy do díry jiné součástky.</p>`;
 
 // ----------------------------------------------------------------------------- init
+const isPhone = () => window.matchMedia("(max-width: 760px)").matches;
+
+/** Phone layout: one pane at a time (left = libraries, mid = circuit, right = result tabs), switched from the bottom bar. */
+function setPane(pane) {
+  document.querySelector(".layout").dataset.pane = pane;
+  syncNav();
+}
+
+function syncNav() {
+  const pane = document.querySelector(".layout").dataset.pane;
+  const tab = document.querySelector(".tabs button.active")?.dataset.tab;
+  for (const b of document.querySelectorAll("#bottom-nav button")) {
+    const on = b.dataset.pane ? b.dataset.pane === pane : pane === "right" && b.dataset.tab === tab;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-current", on ? "page" : "false");
+  }
+}
+
 function initTabs() {
   for (const b of document.querySelectorAll(".tabs button")) {
     b.onclick = () => {
       for (const x of document.querySelectorAll(".tabs button")) x.classList.toggle("active", x === b);
       for (const body of document.querySelectorAll(".tab-body")) body.hidden = body.dataset.body !== b.dataset.tab;
+      if (isPhone()) document.querySelector(".layout").dataset.pane = "right";
+      syncNav();
     };
   }
+  for (const b of document.querySelectorAll("#bottom-nav button")) {
+    b.onclick = () => (b.dataset.pane ? setPane(b.dataset.pane) : showTab(b.dataset.tab));
+  }
+  for (const id of ["sch", "asm", "board"]) attachPanZoom(document.querySelector(`.tab-body[data-body="${id}"]`));
+  document.querySelector(".layout").dataset.pane = "mid";
+  syncNav();
 }
 
 // ----------------------------------------------------------------------------- settings
@@ -7115,6 +7360,7 @@ async function init() {
     e.target.value = "";
     onFiles(files);
   });
+  if (window.matchMedia("(pointer: coarse)").matches) $("file-libs").removeAttribute("accept"); // phone pickers hide unknown extensions
   $("search").addEventListener("input", renderResults);
   $("editor").addEventListener("input", saveText);
   $("editor").addEventListener("keydown", (e) => {
@@ -7124,7 +7370,10 @@ async function init() {
     }
   });
   for (const id of ["set-w", "set-h", "set-width", "set-clear", "set-gap", "set-single", "set-author"]) $(id).addEventListener("change", settingsToText);
-  $("btn-generate").onclick = generateNow;
+  $("btn-generate").onclick = async () => {
+    await generateNow();
+    if (isPhone() && state.result) showTab("board"); // on a phone show the result straight away
+  };
   $("btn-example").onclick = loadExample;
   $("btn-help").onclick = () => {
     document.querySelector('.tabs button[data-tab="help"]').hidden = false;
@@ -7142,6 +7391,13 @@ async function init() {
   $("btn-copy-prompt").onclick = copyPrompt;
   $("btn-ai").onclick = runAi;
   if ($("editor").value.trim() && state.files.size) generateNow();
+  registerOffline();
+}
+
+/** PWA: cache the app for offline use + "install to home screen" (only over http(s); a double-clicked file has no worker). */
+function registerOffline() {
+  if (!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)) return;
+  navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 
 init();

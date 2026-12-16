@@ -2,7 +2,14 @@
 <html lang="cs">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1220">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="DPS Studio">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>DPS Studio – návrhy DPS pro Fusion z tvých knihoven</title>
 <link rel="stylesheet" href="app.css">
 </head>
@@ -22,9 +29,9 @@
   </nav>
 </header>
 
-<main class="layout">
+<main class="layout" data-pane="mid">
   <!-- ======================================================= libraries + search -->
-  <aside class="col col-left">
+  <aside class="col col-left" data-col="left">
     <section class="card">
       <h2>1. Knihovny</h2>
       <label id="drop" class="drop" tabindex="0">
@@ -45,7 +52,7 @@
   </aside>
 
   <!-- ======================================================= editor -->
-  <section class="col col-mid">
+  <section class="col col-mid" data-col="mid">
     <div class="card">
       <div class="row between">
         <h2>3. Zapojení</h2>
@@ -67,7 +74,7 @@
   </section>
 
   <!-- ======================================================= output -->
-  <section class="col col-right">
+  <section class="col col-right" data-col="right">
     <div class="card grow">
       <div class="tabs" role="tablist">
         <button data-tab="sch" class="active">Schéma</button>
@@ -126,6 +133,14 @@
     </div>
   </section>
 </main>
+
+<nav id="bottom-nav" aria-label="Sekce">
+  <button type="button" data-pane="left"><i>▤</i>Součástky</button>
+  <button type="button" data-pane="mid"><i>✎</i>Zapojení</button>
+  <button type="button" data-tab="sch"><i>⌁</i>Schéma</button>
+  <button type="button" data-tab="asm"><i>▦</i>Osazovák</button>
+  <button type="button" data-tab="board"><i>◫</i>DPS</button>
+</nav>
 
 <dialog id="dlg-settings" class="dlg">
   <form method="dialog" class="dlg-body">
