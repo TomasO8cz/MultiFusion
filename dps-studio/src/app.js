@@ -268,6 +268,8 @@ function setDirective(text, kw, newLine) {
   return lines.join("\n");
 }
 
+const DEFAULT_AUTHOR = "Tomáš Řezanina";
+
 function settingsFromText() {
   const d = parseDesign($("editor").value);
   $("set-w").value = d.board.w;
@@ -276,7 +278,7 @@ function settingsFromText() {
   $("set-clear").value = round(d.rules.clearanceMil);
   $("set-gap").value = round(d.rules.gapMm);
   $("set-single").checked = d.rules.singleSided;
-  $("set-author").value = d.author || "";
+  $("set-author").value = d.author || DEFAULT_AUTHOR;
 }
 
 function settingsToText() {
@@ -317,6 +319,7 @@ function showMessages(list) {
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 async function generateNow() {
+  if ($("editor").value.trim() && !parseDesign($("editor").value).author && $("set-author").value.trim()) settingsToText(); // default podpis
   saveText();
   if (state.busy) return;
   if (!state.libraries.length) {
