@@ -260,7 +260,7 @@ table.holes td, table.holes th { border-bottom: 1px solid var(--line); padding: 
         <label>Mezera <input id="set-clear" type="number" min="4" step="1"> mil</label>
         <label>Rozestup <input id="set-gap" type="number" min="0" step="0.1"> mm</label>
         <label class="check"><input id="set-single" type="checkbox"> jednostranná (Bottom)</label>
-        <label>Podpis <input id="set-author" type="text" placeholder="Prijmeni_TRIDA" size="14"></label>
+        <label>Podpis <input id="set-author" type="text" placeholder="Tomáš Řezanina" size="16"></label>
       </div>
       <textarea id="editor" spellcheck="false" wrap="off" placeholder="title …&#10;board 70x50&#10;part R1 R-EU_:0207/10 1k&#10;net VCC: R1.1 IO1.8"></textarea>
       <ul id="messages" class="messages"></ul>
@@ -6511,7 +6511,7 @@ function settingsToText() {
   if (Number.isFinite(gap) && gap !== SCHOOL_RULES.gapMm) r.push(`gap=${gap}mm`);
   if (!$("set-single").checked) r.push("sides=2");
   t = setDirective(t, "rules", `rules ${r.join(" ")}`);
-  const author = $("set-author").value.trim().replace(/\s+/g, "_");
+  const author = $("set-author").value.trim();
   if (author) t = setDirective(t, "author", `author ${author}`);
   else t = t.split("\n").filter((l) => !/^\s*author\b/i.test(l)).join("\n");
   $("editor").value = t;
@@ -6794,7 +6794,7 @@ const HELP = `
 <h3>2. Zapojení</h3>
 <p>Napiš ho ručně, poskládej z hledání vlevo, nebo ho nech napsat Clauda ze zadání (karta <b>AI návrh</b>).</p>
 <pre>title Blikač s NE555
-author Novak_ME3A                # podpis na desku (jméno_třída)
+author Jan Novák                  # podpis na desku (jméno)
 board 70x50                      # rozměr desky v mm
 rules width=40mil clearance=40mil
 part X1  ARK500/2  9V edge       # edge = na okraj desky

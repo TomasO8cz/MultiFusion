@@ -290,7 +290,7 @@ function settingsToText() {
   if (Number.isFinite(gap) && gap !== SCHOOL_RULES.gapMm) r.push(`gap=${gap}mm`);
   if (!$("set-single").checked) r.push("sides=2");
   t = setDirective(t, "rules", `rules ${r.join(" ")}`);
-  const author = $("set-author").value.trim().replace(/\s+/g, "_");
+  const author = $("set-author").value.trim();
   if (author) t = setDirective(t, "author", `author ${author}`);
   else t = t.split("\n").filter((l) => !/^\s*author\b/i.test(l)).join("\n");
   $("editor").value = t;
@@ -573,7 +573,7 @@ const HELP = `
 <h3>2. Zapojení</h3>
 <p>Napiš ho ručně, poskládej z hledání vlevo, nebo ho nech napsat Clauda ze zadání (karta <b>AI návrh</b>).</p>
 <pre>title Blikač s NE555
-author Novak_ME3A                # podpis na desku (jméno_třída)
+author Jan Novák                  # podpis na desku (jméno)
 board 70x50                      # rozměr desky v mm
 rules width=40mil clearance=40mil
 part X1  ARK500/2  9V edge       # edge = na okraj desky
