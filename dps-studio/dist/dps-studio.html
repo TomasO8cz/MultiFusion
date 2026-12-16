@@ -1403,7 +1403,7 @@ function partPadsWithNets(part, nets) {
 /**
  * @returns {{ placements: Object<string,{x,y,rot}>, warnings: string[] }}
  */
-function autoPlace(resolved, board, rules, { improve = 3 } = {}) {
+function autoPlace(resolved, board, rules, { improve = 3, keepouts = [] } = {}) {
   const parts = resolved.parts.filter((p) => p.pkg);
   const W = board.w;
   const H = board.h;
@@ -1413,6 +1413,7 @@ function autoPlace(resolved, board, rules, { improve = 3 } = {}) {
   const boxes = new Map(); // part name -> placed box
   const netPads = new Map(); // net -> Map(part name -> [[x,y]...])
   const warnings = [];
+  keepouts.forEach((k, i) => boxes.set(`\u0000keepout${i}`, k)); // mounting holes etc.
   const padsByPart = new Map(parts.map((p) => [p, partPadsWithNets(p, resolved.nets)]));
   const cx0 = W / 2;
   const cy0 = H / 2;
@@ -1615,7 +1616,7 @@ function airwires(resolved, placements) {
  * allowed during the search with a growing penalty, then removed by a legalisation pass.
  * Parts given with at= stay where they are; edge parts only slide along their edge.
  */
-function annealPlacement(resolved, board, rules, start, { seed = 1, iterations = 30000, crossWeight = 25, gap = rules.gapMm ?? 1.5 } = {}) {
+function annealPlacement(resolved, board, rules, start, { seed = 1, iterations = 30000, crossWeight = 25, channelWeight = 0, keepouts = [], gap = rules.gapMm ?? 1.5 } = {}) {
   const parts = resolved.parts.filter((p) => p.pkg && start[p.name]);
   const W = board.w;
   const H = board.h;
@@ -1649,6 +1650,7 @@ function annealPlacement(resolved, board, rules, start, { seed = 1, iterations =
     for (let i = 0; i < parts.length; i++) {
       const a = boxes.get(parts[i]);
       o += outside(a) * 20;
+      for (const k of keepouts) o += ovl(a, k) * 4;
       for (let j = i + 1; j < parts.length; j++) o += ovl(a, boxes.get(parts[j]));
     }
     return o;
@@ -1690,6 +1692,39 @@ function annealPlacement(resolved, board, rules, start, { seed = 1, iterations =
     const d = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
     return d(p3, p4, p1) * d(p3, p4, p2) < -1e-9 && d(p1, p2, p3) * d(p1, p2, p4) < -1e-9;
   };
+  // routing channels: pads of different parts (and nets) closer than `channel` leave no room for a
+  // track between them on a single-sided board, so a part gets walled in
+  const padList = [];
+  for (const p of parts) {
+    const netOf = new Map(pinsOf.get(p).map((x) => [x.pad, x.net]));
+    for (const [name, pad] of p.pkg.pads) padList.push({ p, name, net: netOf.get(name) ?? null, r: Math.max(pad.w || 0, pad.h || 0, pad.drill || 0) / 2 });
+  }
+  const clr = (rules.clearanceMil ?? 40) * 0.0254;
+  const tw = (rules.widthMil ?? 40) * 0.0254;
+  const padXY = new Map();
+  const updPads = (p) => {
+    for (const q of padList) if (q.p === p) padXY.set(q, padWorld(p, q.name, place[p.name]));
+  };
+  const channelCost = () => {
+    if (!channelWeight) return 0;
+    let c = 0;
+    for (let i = 0; i < padList.length; i++) {
+      const a = padList[i];
+      const [ax, ay] = padXY.get(a);
+      for (let j = i + 1; j < padList.length; j++) {
+        const b = padList[j];
+        if (a.p === b.p || (a.net && a.net === b.net)) continue;
+        const need = a.r + b.r + 2 * clr + tw;
+        const [bx, by] = padXY.get(b);
+        const dx = Math.abs(ax - bx);
+        if (dx >= need) continue;
+        const d = Math.hypot(dx, ay - by);
+        if (d < need) c += need - d;
+      }
+    }
+    return c * channelWeight;
+  };
+  for (const p of parts) updPads(p);
   const cache = new Map(netNames.map((n) => [n, netEdges(n)]));
   const wiring = () => {
     let len = 0;
@@ -1702,7 +1737,7 @@ function annealPlacement(resolved, board, rules, start, { seed = 1, iterations =
     for (let i = 0; i < all.length; i++) {
       for (let j = i + 1; j < all.length; j++) if (all[i][0] !== all[j][0] && cross(all[i][1], all[j][1])) x++;
     }
-    return len + crossWeight * x;
+    return len + crossWeight * x + channelCost();
   };
   let ow = 2;
   let wcost = wiring();
@@ -1740,7 +1775,10 @@ function annealPlacement(resolved, board, rules, start, { seed = 1, iterations =
       olds = [old, oq];
     } else continue;
     const savedBoxes = moved.map((m) => boxes.get(m));
-    for (const m of moved) boxes.set(m, boxOf(m));
+    for (const m of moved) {
+      boxes.set(m, boxOf(m));
+      updPads(m);
+    }
     const touched = new Set(moved.flatMap((m) => netsOfPart.get(m)));
     const saved = new Map([...touched].map((n) => [n, cache.get(n)]));
     for (const n of touched) cache.set(n, netEdges(n));
@@ -1759,16 +1797,22 @@ function annealPlacement(resolved, board, rules, start, { seed = 1, iterations =
       moved.forEach((m, k) => {
         place[m.name] = olds[k];
         boxes.set(m, savedBoxes[k]);
+        updPads(m);
       });
       for (const [n, e] of saved) cache.set(n, e);
     }
   }
-  return best || legalize(parts, place, area, gap) || start;
+  if (best) return best;
+  for (const g of [gap, Math.min(gap, 1.0), 0.5]) {
+    const l = legalize(parts, place, area, g, keepouts);
+    if (l) return l;
+  }
+  return start;
 }
 
 /** Push overlapping parts to the nearest free spot (spiral search on the placement grid). */
-function legalize(parts, place, area, gap) {
-  const fixed = [];
+function legalize(parts, place, area, gap, keepouts = []) {
+  const fixed = keepouts.slice();
   const out = {};
   const order = parts.slice().sort((a, b) => (a.at || a.edge ? -1 : 0) - (b.at || b.edge ? -1 : 0));
   for (const p of order) {
@@ -2211,6 +2255,7 @@ function writeBoard(design, placements, extras = {}) {
       textsize: d.textsize || 1.778, layer: d.layer || 20, dtype: d.dtype || undefined,
     }));
   }
+  for (const hl of extras.holes || []) outline.push(el("hole", { x: fmt(hl.x), y: fmt(hl.y), drill: fmt(hl.d) }));
   for (const t of texts) {
     outline.push(el("text", { x: fmt(t.x), y: fmt(t.y), size: t.size || 1.778, layer: t.layer || 21, ratio: t.ratio || undefined, rot: t.rot || undefined, align: t.align || undefined }, [{ text: t.text }]));
   }
@@ -2228,6 +2273,19 @@ function writeBoard(design, placements, extras = {}) {
       rot: pl.rot && pl.rot !== "R0" ? pl.rot : undefined,
     });
     if (!("value" in e.attrs)) e.attrs.value = "";
+    // labels placed by labels.js: smashed NAME / VALUE (absolute positions, like after SMASH)
+    const lab = extras.labels?.get(p.name);
+    if (lab && (lab.NAME || lab.VALUE)) {
+      const bottom = String(pl.rot || "").startsWith("M");
+      e.attrs.smashed = "yes";
+      for (const k of ["NAME", "VALUE"]) {
+        const t = lab[k];
+        if (!t) continue;
+        const layer = bottom ? t.layer + 1 : t.layer;
+        const rot = bottom ? `M${t.rot}` : t.rot;
+        e.children.push(el("attribute", { name: k, x: fmt(t.x), y: fmt(t.y), size: fmt(t.size), layer, rot: rot !== "R0" ? rot : undefined, align: t.align || undefined }));
+      }
+    }
     return e;
   });
   const signals = [];
@@ -2449,6 +2507,9 @@ const { padWorld } = __m4;
 
 
 const G = 0.635; // routing grid (25 mil)
+// cost of a diagonal grid step: tracks are drawn like by hand, horizontal and vertical with 45° only
+// where it saves a turn or squeezes past a pad (a true diagonal would be √2)
+const DIAG = 2.2;
 const EPS = 0.06; // safety margin on top of the clearance (grid discretisation)
 
 // ----------------------------------------------------------------------------- shapes
@@ -2604,15 +2665,18 @@ function buildModel(design, placements, rules, obstacles) {
     }
   }
   // component bodies a jumper must not cross (axial two-lead parts are fine: the wire goes under them)
+  // and every body: a jumper's via (its wire end) is never under a part
   const bodies = [];
+  const allBodies = [];
   for (const p of parts) {
     const ps = [...p.pkg.pads.values()];
     const axial = ps.length === 2 && Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y) >= 7;
-    if (axial) continue;
     const pl = placements[p.name];
-    bodies.push(p.pkg.bbox.transformed(pl.rot, pl.x, pl.y));
+    const b = p.pkg.bbox.transformed(pl.rot, pl.x, pl.y);
+    allBodies.push(b);
+    if (!axial) bodies.push(b);
   }
-  return { W, H, parts, pads, nets, bodies, obstacles: obstacles || [] };
+  return { W, H, parts, pads, nets, bodies, allBodies, obstacles: obstacles || [] };
 }
 
 // ----------------------------------------------------------------------------- router
@@ -2645,6 +2709,7 @@ class GridRouter {
       }
     }
     for (const b of model.bodies) this.fillBox(this.jStatic, b.x1 - 0.3, b.y1 - 0.3, b.x2 + 0.3, b.y2 + 0.3);
+    for (const b of model.allBodies) this.fillBox(this.holeV, b.x1 - 0.2, b.y1 - 0.2, b.x2 + 0.2, b.y2 + 0.2);
     for (const p of model.pads) {
       // jumper wire (Top) keeps clearance from every pad; vias keep a drill distance from component holes
       this.markMask(this.jStatic, p.shape, this.hw + this.clr + EPS);
@@ -2736,6 +2801,7 @@ class GridRouter {
       run: 0,
       goalStamp: new Int32Array(N),
       goalOf: new Int32Array(N),
+      closed: new Int32Array(N),
       epoch: 0,
     };
     const routes = new Array(this.m.nets.length).fill(null);
@@ -2785,7 +2851,7 @@ class GridRouter {
       ctx.hard = true;
       const snap = { T: ctx.cntT.slice(), V: ctx.cntV.slice(), J: ctx.cntJ.slice() };
       let bestTry = null;
-      for (let a = 0; a < 6 && ripped.length; a++) {
+      for (let a = 0; a < this.cleanTries && ripped.length; a++) {
         ctx.cntT.set(snap.T);
         ctx.cntV.set(snap.V);
         ctx.cntJ.set(snap.J);
@@ -2808,6 +2874,7 @@ class GridRouter {
         ctx.cntJ.set(bestTry.J);
       }
     }
+    if (this.allowJumpers && !this.noClean) this.dropJumpers(ctx, routes, order);
     const out = { wires: [], jumpers: [], vias: [], failed: [], unrouted: 0, length: 0 };
     for (const ni of order) {
       const r = routes[ni];
@@ -2825,6 +2892,77 @@ class GridRouter {
       if (r.unrouted) out.failed.push(this.m.nets[ni].name);
     }
     return out;
+  }
+
+  /**
+   * Jumper clean-up on a finished (conflict-free) routing: every net that uses a Top jumper is ripped
+   * up and routed again around everything else, first without jumpers at all, then with jumpers made
+   * dearer (fewer / shorter). A new route is kept only when it is complete and has fewer jumpers or
+   * shorter jumper wire. Then the same with one blocking neighbour net ripped up too.
+   */
+  dropJumpers(ctx, routes, order) {
+    const jumps = (r) => (r ? r.segs.filter((s) => s.k === "j") : []);
+    const jlen = (r) => jumps(r).reduce((s, x) => s + Math.abs(x.b[0] - x.a[0]) + Math.abs(x.b[1] - x.a[1]), 0);
+    const cost = (r) => (r ? r.unrouted * 1e6 + jumps(r).length * 1000 + jlen(r) * 10 + r.length * 0.01 : 0);
+    const hard = ctx.hard;
+    const pres = ctx.pres;
+    ctx.hard = true;
+    const penalty = this.jumperPenalty;
+    const tryNet = (ni) => {
+      const old = routes[ni];
+      if (!old || old.unrouted || !jumps(old).length) return false;
+      this.claim(ctx, old, -1);
+      let best = old;
+      for (const mode of ["none", "dear"]) {
+        this.allowJumpers = mode !== "none";
+        this.jumperPenalty = mode === "dear" ? penalty * 3 : penalty;
+        const r = this.routeNet(ni, ctx);
+        if (!r.unrouted && cost(r) < cost(best) - 1e-6) best = r;
+        if (best !== old && !jumps(best).length) break;
+      }
+      this.allowJumpers = true;
+      this.jumperPenalty = penalty;
+      routes[ni] = best;
+      this.claim(ctx, best, +1);
+      return best !== old;
+    };
+    for (const ni of order) tryNet(ni);
+    // a neighbour in the way: rip it up as well, route the jumper net without jumpers, re-route the
+    // neighbour; kept only when the total (jumpers, then length) gets better and nothing is lost
+    const budget = Date.now() + (this.dropMs ?? 400);
+    for (const ni of order) {
+      if (!routes[ni] || !jumps(routes[ni]).length) continue;
+      for (const nb of order) {
+        if (Date.now() > budget) break;
+        if (nb === ni || !routes[nb] || !jumps(routes[ni]).length) continue;
+        const before = cost(routes[ni]) + cost(routes[nb]);
+        const o1 = routes[ni];
+        const o2 = routes[nb];
+        this.claim(ctx, o1, -1);
+        this.claim(ctx, o2, -1);
+        this.allowJumpers = false;
+        const r1 = this.routeNet(ni, ctx);
+        this.allowJumpers = true;
+        let ok = !r1.unrouted;
+        let r2 = null;
+        if (ok) {
+          this.claim(ctx, r1, +1);
+          r2 = this.routeNet(nb, ctx);
+          ok = !r2.unrouted && cost(r1) + cost(r2) < before - 1e-6;
+          if (!ok) this.claim(ctx, r1, -1);
+        }
+        if (ok) {
+          this.claim(ctx, r2, +1);
+          routes[ni] = r1;
+          routes[nb] = r2;
+        } else {
+          this.claim(ctx, o1, +1);
+          this.claim(ctx, o2, +1);
+        }
+      }
+    }
+    ctx.hard = hard;
+    ctx.pres = pres;
   }
 
   /** Add (+1) or remove (-1) a route's clearance claims. */
@@ -3043,7 +3181,7 @@ class GridRouter {
       const j = (c - i) / nx;
       const dx = i < gx1 ? gx1 - i : i > gx2 ? i - gx2 : 0;
       const dy = j < gy1 ? gy1 - j : j > gy2 ? j - gy2 : 0;
-      return (Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy)) * G;
+      return (Math.max(dx, dy) + (DIAG - 1) * Math.min(dx, dy)) * G;
     };
     const cellCost = (c) => 1 + hist[c] + pres * cntT[c] * 3;
     const viaOk = (c) => this.edgeV[c] === 0 && this.holeV[c] === 0 && (this.baseV[c] === -1 || this.baseV[c] === ni) && !(ctx.hard && cntV[c] > 0);
@@ -3057,16 +3195,19 @@ class GridRouter {
       how[c] = -1;
       heap.push(h(c), c);
     }
-    const turn = 0.5 * G;
-    const jmax = Math.min(48, Math.max(nx, ny));
-    const closed = new Uint8Array(this.N);
+    const turn = 1.0 * G;
+    const jmax = Math.min(32, Math.max(nx, ny)); // wire jumpers at most ~20 mm
+    const closed = ctx.closed;
     let expanded = 0;
     while (heap.size) {
       const c = heap.pop();
-      if (closed[c]) continue;
-      closed[c] = 1;
+      if (closed[c] === run) continue;
+      closed[c] = run;
       if (goalStamp[c] === epoch) return this.backtrack(c, prev, how);
-      if (++expanded > 150000) return null;
+      if (++expanded > this.maxExpand) {
+        if (this.debug) console.log("  EXPANSION LIMIT");
+        return null;
+      }
       const i = c % nx;
       const j = (c - i) / nx;
       const d0 = dist[c];
@@ -3107,7 +3248,7 @@ class GridRouter {
           jc += cntJ[n];
           if (k % 2 || k < 8) continue;
           if (!viaOk(n)) continue;
-          const nd = d0 + k * G + this.jumperPenalty + vc + pres * (jc * 2 + cntV[n] * 4) * G;
+          const nd = d0 + k * G * 2.5 + this.jumperPenalty + vc + pres * (jc * 2 + cntV[n] * 4) * G;
           if (stamp[n] !== run || nd < dist[n] - 1e-9) {
             stamp[n] = run;
             dist[n] = nd;
@@ -3139,7 +3280,7 @@ class GridRouter {
 
 const MOVES = [
   [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
-  [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2],
+  [1, 1, DIAG], [1, -1, DIAG], [-1, 1, DIAG], [-1, -1, DIAG],
 ];
 
 
@@ -3220,6 +3361,9 @@ function routeDesign(design, placements, rules, opts = {}) {
   const router = new GridRouter(model, rules, o);
   router.debug = !!o.debug;
   router.noClean = !!o.noClean;
+  router.maxExpand = o.maxExpand ?? 150000;
+  router.cleanTries = o.cleanTries ?? 6;
+  router.dropMs = o.dropMs ?? 400;
   if (o.presStart) router.presStart = o.presStart;
   const netOrder = model.nets.map((_, i) => i).filter((i) => model.nets[i].pads.length >= 2);
   const span = (i) => {
@@ -3341,13 +3485,20 @@ function occupied(design, placements) {
  * Find a free spot for the author text. Returns {text, x, y, w, h, box, obstacle} or null when the
  * design has no author. The obstacle keeps tracks away from the text (copper-to-dimension rule).
  */
-function placeAuthor(design, placements, clearance = 1.0) {
+function placeAuthor(design, placements, clearance = 1.0, routing = null, keepouts = []) {
   const text = (design.author || "").trim();
   if (!text) return null;
   const { w: W, h: H } = design.board;
   const tw = textWidth(text, AUTHOR_SIZE);
   const th = AUTHOR_SIZE * 1.15;
   const boxes = occupied(design, placements).map((b) => b.inflate(clearance));
+  for (const k of keepouts || []) boxes.push(k);
+  // after routing: keep off the tracks, vias and jumpers as well
+  if (routing) {
+    const r = (routing.width || 1) / 2 + 0.6;
+    for (const w of [...routing.wires, ...routing.jumpers]) boxes.push(new BBox().add(w.a[0], w.a[1]).add(w.b[0], w.b[1]).inflate(r));
+    for (const v of routing.vias) boxes.push(new BBox().add(v.x, v.y).inflate((routing.viaDiameter || 2) / 2 + 0.6));
+  }
   const margin = 1.0;
   let best = null;
   for (let y = margin; y + th <= H - margin + 1e-9; y += 0.25) {
@@ -3425,20 +3576,324 @@ function round(v) {
 
 return { AUTHOR_SIZE, placeAuthor, boardDimensions };
 })();
-// ---- src/generate.js
+// ---- src/optimize.js
 const __m13 = (() => {
+const { BBox } = __m1;
+const { routeDesign } = __m10;
+const { placeAuthor } = __m12;
+// Placement improvement with the router in the loop.
+//
+// The placer's own cost (airwire length + crossings) is only a guess at how well a single-sided board
+// routes. Here every candidate placement is actually routed (a quick routing pass), and a local
+// search moves / rotates / swaps parts next to the connections that failed or needed a Top jumper,
+// keeping a change when the routed result gets better:
+//   unrouted connections  >>  number of jumpers  >>  jumper wire length  >>  track length.
+// Deterministic for a given seed (own PRNG, the router is seeded too).
+
+
+
+const STEP = 1.27;
+
+/** One number for a routing result (smaller is better). */
+function routingCost(r) {
+  if (!r) return Infinity;
+  const jl = r.jumpers.reduce((s, j) => s + Math.abs(j.b[0] - j.a[0]) + Math.abs(j.b[1] - j.a[1]), 0);
+  return r.unrouted * 1e5 + r.drc.length * 1e4 + r.jumpers.length * 400 + jl * 8 + r.length;
+}
+
+/**
+ * Routing of one placement. The author text goes where nothing is after routing; only when the
+ * board has no such spot it is placed first and the tracks are routed around it.
+ */
+function evaluatePlacement(design, pl, opts = {}) {
+  const ro = {
+    tries: opts.tries ?? 1,
+    iterations: opts.iterations ?? 10,
+    timeMs: opts.timeMs ?? 600,
+    seed: opts.seed ?? 1,
+    // a quick pass (the local search) gives up sooner on hopeless connections
+    maxExpand: opts.quick ? 40000 : 150000,
+    cleanTries: opts.quick ? 2 : 6,
+    dropMs: opts.quick ? 150 : 400,
+  };
+  const ro2 = design.routeOpts || {};
+  ro.jumpers = ro2.jumpers !== false;
+  const holes = (ro2.holes || []).map((h) => ({ k: "rr", cx: h.x, cy: h.y, hx: h.d / 2, hy: h.d / 2, r: h.d / 2 }));
+  let routing = routeDesign(design, pl, design.rules, { ...ro, obstacles: holes });
+  let author = placeAuthor(design, pl, 1.0, routing, design.keepouts);
+  if (author && !author.free) {
+    author = placeAuthor(design, pl, 1.0, null, design.keepouts);
+    routing = routeDesign(design, pl, design.rules, { ...ro, obstacles: [...holes, author.obstacle] });
+  }
+  return { pl, author, routing, cost: routingCost(routing) };
+}
+
+/**
+ * Local search from a placement, routing every step. A generator: yields between steps (for the UI)
+ * and returns the best {pl, author, routing, cost} found.
+ * opts: { timeMs = 12000, attempts (max routed tries, 0 = by time only), seed = 1, start: an already evaluated result, iterations: router passes,
+ *         shouldStop: () => bool }
+ */
+function* improvePlacement(design, startPl, opts = {}) {
+  const { resolved, board, rules } = design;
+  const timeMs = opts.timeMs ?? 12000;
+  const t0 = Date.now();
+  const parts = resolved.parts.filter((p) => p.pkg && startPl[p.name]);
+  const movable = parts.filter((p) => !p.at && startPl[p.name].x <= board.w && startPl[p.name].y <= board.h);
+  let cur = opts.start || evaluatePlacement(design, startPl, { quick: true });
+  let best = cur;
+  if (!movable.length) return best;
+  let rnd = ((opts.seed ?? 1) * 2246822519) >>> 0 || 1;
+  const rand = () => {
+    rnd ^= rnd << 13;
+    rnd ^= rnd >>> 17;
+    rnd ^= rnd << 5;
+    return (rnd >>> 0) / 4294967296;
+  };
+  const edge = rules.edgeMm ?? 2;
+  const gap = Math.min(rules.gapMm ?? 1.5, 1.0);
+  const area = new BBox().add(edge, edge).add(board.w - edge, board.h - edge);
+  const boxOf = (p, pl) => p.pkg.bbox.transformed(pl.rot, pl.x, pl.y);
+  const keepouts = design.keepouts || [];
+  const legal = (pl, moved) => {
+    for (const p of moved) {
+      const b = boxOf(p, pl[p.name]);
+      if (!b.inside(area)) return false;
+      const bi = b.inflate(gap / 2);
+      if (keepouts.some((k) => bi.overlaps(k))) return false;
+      for (const q of parts) {
+        if (q === p || moved.includes(q) && parts.indexOf(q) < parts.indexOf(p)) continue;
+        if (bi.overlaps(boxOf(q, pl[q.name]).inflate(gap / 2))) return false;
+      }
+    }
+    return true;
+  };
+  // parts next to trouble: pads of failed nets / jumper nets, and parts under a jumper or airwire
+  const trouble = (res) => {
+    const nets = new Set([...res.routing.failed, ...res.routing.jumpers.map((j) => j.net)]);
+    const pts = res.routing.jumpers.flatMap((j) => [j.a, j.b]);
+    const out = [];
+    for (const p of movable) {
+      const inNet = resolved.nets.some((n) => nets.has(n.name) && n.conns.some((c) => c.part === p));
+      const b = boxOf(p, res.pl[p.name]).inflate(4);
+      const near = pts.some(([x, y]) => x >= b.x1 && x <= b.x2 && y >= b.y1 && y <= b.y2);
+      if (inNet || near) out.push(p);
+    }
+    return out.length ? out : movable;
+  };
+  const rots = (p) => (rules.singleSided && p.pkg.isSmd && !p.pkg.isTht ? ["MR0", "MR90", "MR180", "MR270"] : ["R0", "R90", "R180", "R270"]);
+  const same = (a, b) => a.pkg === b.pkg;
+  let hot = trouble(cur);
+  let step = 0;
+  let sinceBest = 0;
+  const attempts = opts.attempts || 0;
+  // progress 0..1: by attempts when given, else by time
+  let tried = 0;
+  const progress = () => Math.max(attempts ? Math.max(tried / attempts, step / (attempts * 20)) : 0, (Date.now() - t0) / timeMs);
+  while (progress() < 1) {
+    if (best.routing.unrouted === 0 && best.routing.jumpers.length === 0 && sinceBest > 25) break;
+    if (opts.shouldStop && opts.shouldStop()) break;
+    step++;
+    const pl = { ...cur.pl };
+    const p = rand() < 0.8 ? hot[Math.floor(rand() * hot.length)] : movable[Math.floor(rand() * movable.length)];
+    const old = pl[p.name];
+    const r = rand();
+    let moved = [p];
+    if (r < 0.1 && !p.edge) {
+      // jump to a random spot (free room elsewhere on the board)
+      const b = p.pkg.bbox.transformed(old.rot);
+      const x = area.x1 - b.x1 + rand() * Math.max(0, area.x2 - area.x1 - b.w);
+      const y = area.y1 - b.y1 + rand() * Math.max(0, area.y2 - area.y1 - b.h);
+      pl[p.name] = { ...old, x: round(Math.round(x / STEP) * STEP), y: round(Math.round(y / STEP) * STEP) };
+    } else if (r < 0.55 || p.edge) {
+      const span = 1 + Math.floor(rand() * 4);
+      const dx = p.edge ? 0 : Math.round((rand() * 2 - 1) * span) * STEP;
+      const dy = Math.round((rand() * 2 - 1) * span) * STEP;
+      if (!dx && !dy) continue;
+      pl[p.name] = { ...old, x: round(old.x + dx), y: round(old.y + dy) };
+    } else if (r < 0.8) {
+      const rs = rots(p).filter((x) => x !== old.rot);
+      pl[p.name] = { ...old, rot: rs[Math.floor(rand() * rs.length)] };
+    } else {
+      // swap places with another part: same footprint (keeps the layout) or any movable part
+      const pool = movable.filter((q) => q !== p && !q.edge && (rand() < 0.6 ? same(p, q) : true));
+      if (!pool.length || p.edge) continue;
+      const q = pool[Math.floor(rand() * pool.length)];
+      const oq = pl[q.name];
+      pl[p.name] = { ...old, x: oq.x, y: oq.y };
+      pl[q.name] = { ...oq, x: old.x, y: old.y };
+      moved = [p, q];
+    }
+    if (!legal(pl, moved)) continue;
+    tried++;
+    const res = evaluatePlacement(design, pl, { seed: step, iterations: opts.iterations ?? 10, quick: true });
+    sinceBest++;
+    // accept equal-or-better, and slightly worse now and then (plateaus are common)
+    const T = 60 * (1 - progress());
+    if (res.cost <= cur.cost || rand() < Math.exp((cur.cost - res.cost) / Math.max(T, 1e-3))) {
+      cur = res;
+      hot = trouble(cur);
+      if (res.cost < best.cost) {
+        best = res;
+        sinceBest = 0;
+      }
+    }
+    if (tried % 4 === 0) yield { step: tried, best };
+  }
+  return best;
+}
+
+function round(v) {
+  return Math.round(v * 10000) / 10000;
+}
+
+return { routingCost, evaluatePlacement, improvePlacement };
+})();
+// ---- src/labels.js
+const __m14 = (() => {
+const { BBox } = __m1;
+const { textWidth } = __m11;
+const { kids, textOf } = __m0;
+const { padWorld } = __m4;
+// Part labels (name and value) placed so they do not collide: the board gets "smashed" NAME/VALUE
+// attributes (like after SMASH in Fusion) at positions found here, instead of the library default
+// positions, which overlap as soon as parts sit close together (Osazovák).
+//
+// Greedy: biggest parts first; for each label a set of candidate spots around (and, for big parts,
+// inside) the part body, horizontal or along the part; the spot with the least overlap with other
+// labels, part bodies, pads and the board edge wins, ties go to the spot nearest the part.
+
+
+
+
+const DEFAULT_SIZE = 1.27;
+
+/** Size of the package's own >NAME / >VALUE text (mm), so labels look like the library's. */
+function libSize(pkg, which) {
+  for (const t of kids(pkg.node, "text")) {
+    if (textOf(t).trim().toUpperCase() === `>${which}`) {
+      const s = parseFloat(t.attrs.size);
+      if (s > 0.3 && s < 4) return s;
+    }
+  }
+  return DEFAULT_SIZE;
+}
+
+/** Text box size: the font metric used for previews, but never narrower than Fusion's vector font. */
+function textSize(s, size) {
+  return { w: Math.max(textWidth(s, size), s.length * size * 0.82), h: size };
+}
+
+/**
+ * avoid: extra boxes to keep off (the author text).
+ * @returns Map(partName -> { NAME?: {x, y, size, rot, layer, align}, VALUE?: {...} })
+ */
+function placeLabels(design, placements, routing = null, avoid = []) {
+  const parts = design.resolved.parts.filter((p) => p.pkg && placements[p.name]);
+  const { w: W, h: H } = design.board;
+  const bodies = new Map(parts.map((p) => [p, p.pkg.bbox.transformed(placements[p.name].rot, placements[p.name].x, placements[p.name].y)]));
+  const pads = [];
+  for (const p of parts) {
+    for (const [name, pad] of p.pkg.pads) {
+      const [x, y] = padWorld(p, name, placements[p.name]);
+      const r = Math.max(pad.w, pad.h) / 2;
+      pads.push({ p, b: new BBox().add(x - r, y - r).add(x + r, y + r) });
+    }
+  }
+  const vias = (routing?.vias || []).map((v) => new BBox().add(v.x, v.y).inflate((routing.viaDiameter || 2) / 2));
+  const jumpers = (routing?.jumpers || []).map((j) => new BBox().add(j.a[0], j.a[1]).add(j.b[0], j.b[1]).inflate(0.4));
+  const placed = avoid.slice(); // boxes of labels already placed (+ e.g. the author text)
+  const ovl = (a, b) => Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1)) * Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1));
+  const out = new Map();
+  const order = parts.slice().sort((a, b) => bodies.get(b).w * bodies.get(b).h - bodies.get(a).w * bodies.get(a).h);
+  for (const p of order) {
+    const body = bodies.get(p);
+    const vertical = body.h > body.w * 1.3;
+    const labels = [["NAME", p.name], ["VALUE", p.value || ""]].filter(([, s]) => s);
+    const res = {};
+    for (const [which, s] of labels) {
+      const size = libSize(p.pkg, which);
+      const { w, h } = textSize(s, size);
+      const gap = 0.35;
+      const cands = [];
+      // horizontal text: above, below, left, right of the body (several shifts along the side)
+      for (const f of [0.5, 0.2, 0.8, 0]) {
+        const cx = body.x1 + (body.x2 - body.x1) * f;
+        cands.push({ x: cx, y: body.y2 + gap + h / 2, rot: "R0", w, h });
+        cands.push({ x: cx, y: body.y1 - gap - h / 2, rot: "R0", w, h });
+        const cy = body.y1 + (body.y2 - body.y1) * f;
+        cands.push({ x: body.x2 + gap + w / 2, y: cy, rot: "R0", w, h });
+        cands.push({ x: body.x1 - gap - w / 2, y: cy, rot: "R0", w, h });
+        // along a vertical part: text turned by 90° beside it
+        if (vertical) {
+          cands.push({ x: body.x2 + gap + h / 2, y: cy, rot: "R90", w: h, h: w });
+          cands.push({ x: body.x1 - gap - h / 2, y: cy, rot: "R90", w: h, h: w });
+        }
+      }
+      // inside a big body (ICs, terminal blocks): the middle
+      if (body.w > w + 1 && body.h > h * 2.5) cands.push({ x: (body.x1 + body.x2) / 2, y: (body.y1 + body.y2) / 2 + (which === "NAME" ? h * 0.7 : -h * 0.7), rot: "R0", w, h, inside: true });
+      if (vertical && body.h > w + 1 && body.w > h * 2.5) cands.push({ x: (body.x1 + body.x2) / 2 + (which === "NAME" ? -h * 0.7 : h * 0.7), y: (body.y1 + body.y2) / 2, rot: "R90", w: h, h: w, inside: true });
+      let best = null;
+      const pcx = (body.x1 + body.x2) / 2;
+      const pcy = (body.y1 + body.y2) / 2;
+      cands.forEach((c, k) => {
+        const b = new BBox().add(c.x - c.w / 2, c.y - c.h / 2).add(c.x + c.w / 2, c.y + c.h / 2);
+        let cost = 0;
+        for (const o of placed) cost += ovl(b, o) * 60;
+        for (const [q, ob] of bodies) if (q !== p || !c.inside) cost += ovl(b, ob) * (q === p ? 30 : 12);
+        for (const pd of pads) cost += ovl(b, pd.b) * 25;
+        for (const v of vias) cost += ovl(b, v) * 15;
+        for (const j of jumpers) cost += ovl(b, j) * 4;
+        const outside = Math.max(0, 0.3 - b.x1) + Math.max(0, b.x2 - (W - 0.3)) + Math.max(0, 0.3 - b.y1) + Math.max(0, b.y2 - (H - 0.3));
+        cost += outside * 40;
+        cost += Math.hypot(c.x - pcx, c.y - pcy) * 0.15 + k * 0.01;
+        // a label must read as belonging to its own part, not to the neighbour
+        const own = boxDist(b, body);
+        let other = Infinity;
+        for (const [q, ob] of bodies) if (q !== p) other = Math.min(other, boxDist(b, ob));
+        if (other < own + 0.8) cost += (own + 0.8 - other) * 3;
+        // NAME and VALUE of one part next to each other read best
+        if (which === "VALUE" && res.NAME) cost += Math.hypot(c.x - res.NAME.x, c.y - res.NAME.y) * 0.1;
+        if (!best || cost < best.cost) best = { cost, c, b };
+      });
+      placed.push(best.b);
+      res[which] = { x: round(best.c.x), y: round(best.c.y), size, rot: best.c.rot, layer: which === "NAME" ? 25 : 27, align: "center" };
+    }
+    out.set(p.name, res);
+  }
+  return out;
+}
+
+function boxDist(a, b) {
+  const dx = Math.max(0, a.x1 - b.x2, b.x1 - a.x2);
+  const dy = Math.max(0, a.y1 - b.y2, b.y1 - a.y2);
+  return Math.hypot(dx, dy);
+}
+
+function round(v) {
+  return Math.round(v * 1000) / 1000;
+}
+
+return { placeLabels };
+})();
+// ---- src/generate.js
+const __m15 = (() => {
 const { parseDesign, resolveDesign } = __m3;
 const { autoPlace, annealPlacement, airwires, padWorld } = __m4;
 const { layoutSchematic, writeSchematic } = __m6;
 const { writeBoard } = __m7;
 const { buildBom, bomCsv } = __m8;
 const { checkConsistency } = __m9;
-const { routeDesign } = __m10;
+const { evaluatePlacement, improvePlacement } = __m13;
 const { placeAuthor, boardDimensions } = __m12;
+const { placeLabels } = __m14;
+const { BBox } = __m1;
 // Whole pipeline: text description + libraries -> .sch, .brd (placed + routed), BOM, previews.
 //
 // generateSteps() is a generator that yields progress messages between the slow phases, so the
 // browser can repaint; generate() runs it to the end synchronously (tests, Node).
+
+
 
 
 
@@ -3467,13 +3922,25 @@ const better = (a, b) => {
 };
 
 /**
- * opts: { route = true, candidates = 3 (annealed placements tried besides the greedy one), seed = 1,
+ * opts: { route = true, candidates = 4 (annealed placements tried besides the greedy one), seed = 1,
+ *         attempts: how many routed placements the local search may try (e.g. 10 … 10000; 0 = by time),
+ *         timeMs = 20000 without attempts, 10 min cap with them (stops early when all is routed
+ *         without jumpers), shouldStop: () => bool (the user had enough: keep the best so far),
+ *         bottomOnly: no Top wire jumpers at all (what does not fit on Bottom stays an airwire),
+ *         holes: [{x, y, d}] mounting holes (mm: centre, drill) kept free of parts and copper,
  *         schematics: Map(file -> .sch text) for designs taken from the user's own schematic }
  * @returns {{ design, ok, errors, warnings, sch?, brd?, bom?, bomCsv?, layout?, placements?, airwires?, routing?, author?, dims?, name }}
  */
 function* generateSteps(text, libraries, opts = {}) {
-  const { route = true, candidates = 3, seed = 1 } = opts;
+  const { route = true, candidates = 4, seed = 1 } = opts;
+  const attempts = opts.attempts > 0 ? Math.round(opts.attempts) : 0;
+  // with a number of attempts the time is only a safety cap (10 min); otherwise 20 s by default
+  const timeMs = opts.timeMs ?? (attempts ? 600000 : 20000);
   const design = resolveDesign(parseDesign(text), libraries);
+  // routing options shared by every routing pass (optimize.js reads them from the design)
+  const holes = (opts.holes || []).filter((h) => Number.isFinite(h.x) && Number.isFinite(h.y) && h.d > 0);
+  design.routeOpts = { jumpers: !opts.bottomOnly, holes };
+  design.keepouts = holes.map((h) => new BBox().add(h.x, h.y).inflate(h.d / 2 + (design.rules.gapMm ?? 1.5)));
   const name = fileBaseName(design.title);
   const res = { design, name, errors: design.errors, warnings: design.warnings, ok: false };
   const own = design.schematic ? opts.schematics?.get(design.schematic) : null;
@@ -3485,7 +3952,7 @@ function* generateSteps(text, libraries, opts = {}) {
     return res;
   }
   yield "Rozmisťuji součástky…";
-  const { placements: greedy, warnings } = autoPlace(design.resolved, design.board, design.rules);
+  const { placements: greedy, warnings } = autoPlace(design.resolved, design.board, design.rules, { keepouts: design.keepouts });
   for (const w of warnings) design.warnings.push({ line: 0, msg: w });
   const allFixed = design.resolved.parts.every((p) => !p.pkg || p.at);
   const cands = [greedy];
@@ -3494,7 +3961,7 @@ function* generateSteps(text, libraries, opts = {}) {
   if (!allFixed) {
     for (let i = 0; i < candidates; i++) {
       yield `Hledám lepší rozmístění (${i + 1}/${candidates})…`;
-      const pl = annealPlacement(design.resolved, design.board, design.rules, greedy, { seed: seed + i, iterations: 20000 });
+      const pl = annealPlacement(design.resolved, design.board, design.rules, greedy, { seed: seed + i, iterations: 20000, crossWeight: [25, 60][i % 2], keepouts: design.keepouts });
       const k = key(pl);
       if (!seen.has(k)) {
         seen.add(k);
@@ -3504,19 +3971,33 @@ function* generateSteps(text, libraries, opts = {}) {
   }
   let best = null;
   if (route) {
+    // every candidate is routed; then a local search moves parts around the connections that
+    // failed or needed a jumper, routing each change (see optimize.js)
+    const deadline = Date.now() + timeMs;
+    const evals = [];
     for (const [i, pl] of cands.entries()) {
-      yield `Propojuji spoje (varianta ${i + 1}/${cands.length})…`;
-      const author = placeAuthor(design, pl);
-      const r = routeDesign(design, pl, design.rules, { tries: 2, iterations: 12, timeMs: 1500, obstacles: author ? [author.obstacle] : [] });
-      const score = [r.unrouted, r.drc.length, r.jumpers.length, r.length];
-      if (better(score, best?.score)) best = { pl, author, routing: r, score };
+      yield `Zkouším rozmístění ${i + 1}/${cands.length}…`;
+      evals.push(evaluatePlacement(design, pl, { seed: seed + i }));
     }
-    if (best.routing.unrouted || best.routing.jumpers.length) {
-      yield "Dolaďuji spoje nejlepší varianty…";
-      const r = routeDesign(design, best.pl, design.rules, { tries: 6, iterations: 30, timeMs: 3000, seed: seed + 7, obstacles: best.author ? [best.author.obstacle] : [] });
-      const score = [r.unrouted, r.drc.length, r.jumpers.length, r.length];
-      if (better(score, best.score)) best = { ...best, routing: r, score };
+    evals.sort((a, b) => a.cost - b.cost);
+    best = evals[0];
+    const perfect = (r) => r.routing.unrouted === 0 && r.routing.jumpers.length === 0;
+    if (!perfect(best) && !allFixed && Date.now() < deadline && !opts.shouldStop?.()) {
+      const it = improvePlacement(design, best.pl, { start: best, seed, timeMs: Math.max(0, deadline - Date.now()), attempts, iterations: 8, shouldStop: opts.shouldStop });
+      for (;;) {
+        const s = it.next();
+        if (s.done) {
+          best = s.value;
+          break;
+        }
+        const r = s.value.best.routing;
+        yield `Ladím rozmístění (pokus ${s.value.step}${attempts ? `/${attempts}` : ""}): ${r.unrouted ? `nepropojeno ${r.unrouted}, ` : "vše propojeno, "}propojek ${r.jumpers.length}`;
+      }
     }
+    // final, more thorough routing of the winner (kept only if it is better)
+    yield "Dolaďuji spoje…";
+    const fin = evaluatePlacement(design, best.pl, { tries: 4, iterations: 24, timeMs: 2500, seed: seed + 7 });
+    if (fin.cost < best.cost) best = fin;
   } else {
     best = { pl: greedy, author: placeAuthor(design, greedy), routing: null };
   }
@@ -3530,7 +4011,7 @@ function* generateSteps(text, libraries, opts = {}) {
     if (routing.unrouted) {
       design.warnings.push({ line: 0, msg: `nepropojeno ${routing.unrouted} spojů (signály ${routing.failed.join(", ")}) – zůstaly jako vzdušné čáry (airwires), dotáhni je ve Fusionu ručně nebo uprav rozmístění` });
     }
-    if (routing.jumpers.length) design.warnings.push({ line: 0, msg: `použito ${routing.jumpers.length} drátových propojek (vrstva Top, rovné)` });
+    if (routing.jumpers.length) design.warnings.push({ line: 0, msg: `použito ${routing.jumpers.length} drátových propojek (vrstva Top, rovné, ${routing.jumpers.map((j) => (Math.abs(j.b[0] - j.a[0]) + Math.abs(j.b[1] - j.a[1])).toFixed(1)).join(" / ")} mm)` });
     for (const e of routing.drc.slice(0, 5)) design.warnings.push({ line: 0, msg: `kontrola izolačních mezer: ${e}` });
   }
   const layout = own ? null : layoutSchematic(design.resolved);
@@ -3544,7 +4025,9 @@ function* generateSteps(text, libraries, opts = {}) {
   res.missing = missingAirwires(design, placements, routing);
   res.sch = own || writeSchematic(design, layout);
   const texts = author ? [{ text: author.text, x: author.x, y: author.y, size: author.size, layer: 20 }] : [];
-  res.brd = writeBoard(design, placements, { texts, dims, routing });
+  const ab = author ? [author.obstacle].map((o) => new BBox().add(o.cx - o.hx, o.cy - o.hy).add(o.cx + o.hx, o.cy + o.hy)) : [];
+  res.labels = placeLabels(design, placements, routing, ab);
+  res.brd = writeBoard(design, placements, { texts, dims, routing, labels: res.labels, holes });
   for (const p of checkConsistency(res.sch, res.brd)) {
     design.errors.push({ line: 0, msg: `vnitřní kontrola schéma ↔ deska: ${p}` });
   }
@@ -3618,7 +4101,7 @@ function generate(text, libraries, opts = {}) {
 return { fileBaseName, generateSteps, missingAirwires, generate };
 })();
 // ---- src/render.js
-const __m14 = (() => {
+const __m16 = (() => {
 const { parseXml, kid, kids, path, textOf } = __m0;
 const { arcPoints, parseRot, xform } = __m1;
 const { textWidth, EM_PER_SIZE, CAP } = __m11;
@@ -4025,11 +4508,11 @@ function sceneBounds(scene, layers) {
 return { boardScene, schematicScene, layoutText, sceneBounds };
 })();
 // ---- src/preview.js
-const __m15 = (() => {
+const __m17 = (() => {
 const { kids } = __m0;
 const { BBox, arcPoints, parseRot, xform } = __m1;
 const { padWorld } = __m4;
-const { boardScene, schematicScene, layoutText, sceneBounds } = __m14;
+const { boardScene, schematicScene, layoutText, sceneBounds } = __m16;
 const { EM_PER_SIZE } = __m11;
 // SVG previews of the generated board (placement + airwires) and schematic.
 
@@ -4258,7 +4741,7 @@ function schematicFileSvg(schText) {
 return { boardSvg, schematicSvg, routedBoardSvg, schematicFileSvg };
 })();
 // ---- src/zip.js
-const __m16 = (() => {
+const __m18 = (() => {
 
 // Minimal ZIP writer. Entries are stored uncompressed, or copied as they are from another archive
 // (raw: { method, crc, size, data } with already compressed data) – used to rebuild a .f3z.
@@ -4342,7 +4825,7 @@ function makeZip(files, date = new Date()) {
 return { crc32, makeZip };
 })();
 // ---- src/ai.js
-const __m17 = (() => {
+const __m19 = (() => {
 const { buildCatalog } = __m2;
 const { SCHOOL_RULES } = __m3;
 // "AI návrh": turning an assignment (PDF / picture of the schematic) into the circuit description,
@@ -4480,7 +4963,7 @@ async function askClaude({ apiKey, prompt, file, signal }) {
 return { MODEL, FORMAT_HELP, catalogText, buildPrompt, extractDescription, askClaude };
 })();
 // ---- src/store.js
-const __m18 = (() => {
+const __m20 = (() => {
 
 // Persistence in the browser: uploaded libraries in IndexedDB (they can be large),
 // the description and settings in localStorage. Nothing leaves the computer.
@@ -4575,7 +5058,7 @@ function setSetting(key, value) {
 return { listStoredLibs, putTemplate, getTemplate, putStoredLib, deleteStoredLib, getSetting, setSetting };
 })();
 // ---- src/examples.js
-const __m19 = (() => {
+const __m21 = (() => {
 
 // GENERATED by tools/build.mjs from examples/ – do not edit.
 const EXAMPLE_TEXT = "# Ukázka se školními knihovnami z library.io (PaJa, GM99, gme_diody, Kondenzátory)\n# Zapojení = kontrolní práce \"KP 1/2\" (tři LED, zenerky, BC547/BC640)\ntitle KP 1_2 semafor\nauthor Prijmeni_TRIDA\nboard 45x55\nrules school\n\npart K1 ARK500/2 at=22.86,5.08,R180 lib=#PaJa_92      # svorkovnice u spodní hrany\npart C1 ELEKTROLITICKY:RM2,5-5 1M lib=#Kondenzatory\npart T1 BC547B BC547 lib=#_GM99\npart T2 BC547B BC547 lib=#_GM99\npart T3 BC640 lib=#PaJa_10\npart D1 1N4007 lib=#PaJa_10\npart D2 1N4007 lib=#PaJa_10\npart D3 1N4007 lib=#PaJa_10\npart D4 1N4007 lib=#PaJa_10\npart D5 1N5819 lib=gme_diody\npart D6 D-ZENEROVA:_1,3W_BZX85V BZX85/10V lib=#PaJa_22\npart D7 D-ZENEROVA:_1,3W_BZX85V BZX85/12V lib=#PaJa_22\npart R1 R:_10 3K3 lib=#PaJa_16\npart R2 R:_10 100K lib=#PaJa_16\npart R3 R:_10 2K2 lib=#PaJa_16\npart R4 R:_10 2K2 lib=#PaJa_16\npart R5 R:_10 2K2 lib=#PaJa_16\npart R6 R:_10 2K2 lib=#PaJa_16\npart R7 R:_10 2K2 lib=#PaJa_16\npart R8 R:_10 2K2 lib=#PaJa_16\npart LED1 LED_5 RED at=10.16,49.53 lib=#PaJa_10      # pozice LED dané zadáním (kóty 10 / 13 / 13)\npart LED2 LED_5 YELLOW at=22.86,49.53 lib=#PaJa_10\npart LED3 LED_5 GREEN at=35.56,49.53 lib=#PaJa_10\n\nnet +U: K1.K2 C1.+ LED1.A LED2.A T3.E D2.A R8.2\nnet GND: K1.K1 C1.- T1.E T2.E R5.1 LED3.K D7.A\nnet N4: R1.2 LED1.K\nnet N5: T1.C R1.1\nnet N6: R3.2 LED2.K D1.K\nnet N7: R3.1 T2.C R2.2\nnet N8: R2.1 T1.B\nnet N9: T2.B R4.1\nnet N10: R4.2 R5.2 D6.A\nnet N1: D2.K D3.A\nnet N11: D3.K D6.K\nnet N12: R6.1 LED3.A\nnet N13: T3.C R6.2 D1.A\nnet N14: D7.K D5.C\nnet N15: D5.A D4.K\nnet N16: D4.A R8.1 R7.2\nnet N17: R7.1 T3.B\n";
@@ -4583,7 +5066,7 @@ const EXAMPLE_TEXT = "# Ukázka se školními knihovnami z library.io (PaJa, GM9
 return { EXAMPLE_TEXT };
 })();
 // ---- src/unzip.js
-const __m20 = (() => {
+const __m22 = (() => {
 
 // Minimal ZIP reader (stored + deflate) for Fusion archives (.f3z, and the .fsch/.fbrd inside).
 // Deflate uses the platform DecompressionStream("deflate-raw") (browsers and Node >= 18).
@@ -4670,8 +5153,8 @@ async function fusionArchiveXml(bytes, depth = 0) {
 return { ZipError, zipEntries, zipRaw, zipRead, fusionArchiveXml };
 })();
 // ---- src/pdf.js
-const __m21 = (() => {
-const { boardScene, schematicScene, layoutText, sceneBounds } = __m14;
+const __m23 = (() => {
+const { boardScene, schematicScene, layoutText, sceneBounds } = __m16;
 const { EM_PER_SIZE } = __m11;
 // The three PDFs the school wants handed in, drawn from the generated .sch/.brd files:
 //   Schéma.pdf       A4 landscape, fitted to the page, black
@@ -4981,9 +5464,9 @@ const PDF_NAMES = { schema: "Schéma.pdf", copper: "Plošný spoj.pdf", assembly
 return { copperPdf, assemblyPdf, schematicPdf, PDF_NAMES };
 })();
 // ---- src/f3z.js
-const __m22 = (() => {
-const { zipEntries, zipRaw, zipRead, ZipError } = __m20;
-const { makeZip, crc32 } = __m16;
+const __m24 = (() => {
+const { zipEntries, zipRaw, zipRead, ZipError } = __m22;
+const { makeZip, crc32 } = __m18;
 // Fusion project archive (.f3z) output.
 //
 // A .f3z exported from Fusion Electronics is a ZIP with the electronics design (.fprj), the
@@ -5094,7 +5577,7 @@ async function buildF3z(templateBytes, { sch, brd, title }) {
 return { inspectF3z, buildF3z };
 })();
 // ---- src/fromsch.js
-const __m23 = (() => {
+const __m25 = (() => {
 const { parseXml, kid, kids, path } = __m0;
 // "I have my own schematic": read parts and nets from a schematic drawn in Fusion (.sch, or the
 // .sch inside a .f3z) and turn them into the circuit description. The board, the PDFs and the
@@ -5162,7 +5645,7 @@ function schematicToDesign(schText, fileName, opts = {}) {
 return { hasDrawnSchematic, schematicToDesign };
 })();
 // ---- src/libraryio.js
-const __m24 = (() => {
+const __m26 = (() => {
 
 // library.io (Autodesk's library cloud for Fusion Electronics / EAGLE): download ALL libraries of
 // a managed folder ("hub") as one .zip of .lbr files, which DPS Studio then loads in one drop.
@@ -5256,20 +5739,20 @@ function libraryIoBookmarklet() {
 return { libraryIoDownloadAll, libraryIoBookmarklet };
 })();
 // ---- src/app.js
-const __m25 = (() => {
+const __m27 = (() => {
 const { loadLibraryFile, buildCatalog, searchCatalog } = __m2;
 const { parseDesign, nextPartName, SCHOOL_RULES } = __m3;
-const { generateSteps } = __m13;
-const { routedBoardSvg, schematicFileSvg } = __m15;
-const { makeZip } = __m16;
-const { buildPrompt, askClaude, extractDescription, MODEL } = __m17;
-const { listStoredLibs, putStoredLib, deleteStoredLib, getSetting, setSetting, putTemplate, getTemplate } = __m18;
-const { EXAMPLE_TEXT } = __m19;
-const { fusionArchiveXml } = __m20;
-const { copperPdf, assemblyPdf, schematicPdf, PDF_NAMES } = __m21;
-const { buildF3z, inspectF3z } = __m22;
-const { hasDrawnSchematic, schematicToDesign } = __m23;
-const { libraryIoBookmarklet } = __m24;
+const { generateSteps } = __m15;
+const { routedBoardSvg, schematicFileSvg } = __m17;
+const { makeZip } = __m18;
+const { buildPrompt, askClaude, extractDescription, MODEL } = __m19;
+const { listStoredLibs, putStoredLib, deleteStoredLib, getSetting, setSetting, putTemplate, getTemplate } = __m20;
+const { EXAMPLE_TEXT } = __m21;
+const { fusionArchiveXml } = __m22;
+const { copperPdf, assemblyPdf, schematicPdf, PDF_NAMES } = __m23;
+const { buildF3z, inspectF3z } = __m24;
+const { hasDrawnSchematic, schematicToDesign } = __m25;
+const { libraryIoBookmarklet } = __m26;
 // DPS Studio – browser UI.
 
 
