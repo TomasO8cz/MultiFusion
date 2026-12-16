@@ -137,7 +137,7 @@ function renderLibs() {
   // the school libraries are built in: locked, hidden, not removable – only a summary is shown
   const locked = [...state.files.values()].filter((f) => f.builtin);
   const nLocked = locked.reduce((a, f) => a + f.libraries.reduce((s2, l) => s2 + l.devicesets.size, 0), 0);
-  $("lib-locked").innerHTML = locked.length ? `🔒 <b>Vestavěné knihovny</b> jsou zamčené: ${locked.length} souborů, ${nLocked} součástek.` : "";
+  $("lib-locked").innerHTML = ""; // the built-in libraries stay locked, no notice shown
   const own = [...state.files].filter(([, f]) => !f.builtin);
   if (!own.length) {
     ul.innerHTML = locked.length ? "" : `<li><small>Zatím žádná knihovna. Zkus <b>Ukázka</b> nahoře.</small></li>`;
