@@ -184,10 +184,10 @@ test("router: a hand placement (KP 1/2) is routed completely on Bottom with clea
 test("KP 1/2 example: author text, dimensions and routed tracks end up in the board", () => {
   const r = generate(read("../examples/semafor_kp.txt"), schoolLibs(), { candidates: 1 });
   assert.ok(r.ok, JSON.stringify(r.errors));
-  assert.equal(r.design.author, "Prijmeni_TRIDA");
+  assert.equal(r.design.author, "Tomáš Řezanina");
   const brd = parseXml(r.brd);
   const plain = path(brd, "drawing/board/plain");
-  const t = kids(plain, "text").find((x) => x.children[0]?.text === "Prijmeni_TRIDA");
+  const t = kids(plain, "text").find((x) => x.children[0]?.text === "Tomáš Řezanina");
   assert.ok(t && t.attrs.layer === "20", "author text on layer 20");
   const dims = kids(plain, "dimension");
   assert.ok(dims.length >= 5, "board size + LED chain + row distance");

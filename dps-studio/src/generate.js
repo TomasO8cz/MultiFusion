@@ -89,27 +89,40 @@ export function* generateSteps(text, libraries, opts = {}) {
     const evals = [];
     for (const [i, pl] of cands.entries()) {
       yield `Zkouším rozmístění ${i + 1}/${cands.length}…`;
-      evals.push(evaluatePlacement(design, pl, { seed: seed + i }));
+      evals.push(evaluatePlacement(design, pl, { seed: seed + i, quick: true }));
     }
     evals.sort((a, b) => a.cost - b.cost);
-    best = evals[0];
     const perfect = (r) => r.routing.unrouted === 0 && r.routing.jumpers.length === 0;
-    if (!perfect(best) && !allFixed && Date.now() < deadline && !opts.shouldStop?.()) {
-      const it = improvePlacement(design, best.pl, { start: best, seed, timeMs: Math.max(0, deadline - Date.now()), attempts, iterations: 8, shouldStop: opts.shouldStop });
+    // the routed result that counts: Bottom only = routed again without any jumper
+    const final = (r, k) => {
+      const fin = evaluatePlacement(design, r.pl, { tries: 4, iterations: 24, timeMs: 2500, seed: seed + 7 + k });
+      return fin.cost < r.cost || !design.routeOpts.jumpers ? fin : r;
+    };
+    // a few independent searches from different starting placements (the search gets stuck in
+    // local optima; several shorter runs beat one long one), each with its share of the budget
+    const rounds = allFixed ? 0 : Math.max(1, Math.min(4, attempts ? Math.floor(attempts / 40) : 3));
+    let done = 0;
+    for (let k = 0; k < rounds && !(best && perfect(best)); k++) {
+      if (Date.now() >= deadline || opts.shouldStop?.()) break;
+      const start = k < evals.length ? evals[k] : best;
+      const share = attempts ? Math.ceil((attempts - done) / (rounds - k)) : 0;
+      const it = improvePlacement(design, start.pl, { start, seed: seed + 101 * k, timeMs: Math.max(0, (deadline - Date.now()) / (rounds - k)), attempts: share, iterations: 6, shouldStop: opts.shouldStop });
+      let got = start;
       for (;;) {
-        const s = it.next();
-        if (s.done) {
-          best = s.value;
+        const st = it.next();
+        if (st.done) {
+          got = st.value;
           break;
         }
-        const r = s.value.best.routing;
-        yield `Ladím rozmístění (pokus ${s.value.step}${attempts ? `/${attempts}` : ""}): ${r.unrouted ? `nepropojeno ${r.unrouted}, ` : "vše propojeno, "}propojek ${r.jumpers.length}`;
+        const r = st.value.best.routing;
+        yield `Ladím rozmístění (běh ${k + 1}/${rounds}, pokus ${done + st.value.step}${attempts ? `/${attempts}` : ""}): ${r.unrouted ? `nepropojeno ${r.unrouted}, ` : "vše propojeno, "}propojek ${r.jumpers.length}`;
       }
+      done += share;
+      yield "Dolaďuji spoje…";
+      const fin = final(got, k);
+      if (!best || fin.cost < best.cost) best = fin;
     }
-    // final, more thorough routing of the winner (kept only if it is better)
-    yield "Dolaďuji spoje…";
-    const fin = evaluatePlacement(design, best.pl, { tries: 4, iterations: 24, timeMs: 2500, seed: seed + 7 });
-    if (fin.cost < best.cost) best = fin;
+    if (!best) best = final(evals[0], 0);
   } else {
     best = { pl: greedy, author: placeAuthor(design, greedy), routing: null };
   }
